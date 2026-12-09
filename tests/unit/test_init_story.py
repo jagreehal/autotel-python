@@ -102,14 +102,23 @@ def test_pydantic_ai_flag_instruments_all_agents_story(monkeypatch: Any) -> None
         called = False
 
         @classmethod
-        def instrument_all(cls) -> None:
+        def instrument_all(cls, settings: Any) -> None:
             cls.called = True
+            cls.settings = settings
 
     class FakePydanticAi:
         Agent = FakeAgent
 
     story.given("Pydantic AI is importable")
+
+    class FakeInstrumented:
+        class InstrumentationSettings:
+            def __init__(self, **options: Any) -> None:
+                self.options = options
+
     monkeypatch.setitem(sys.modules, "pydantic_ai", FakePydanticAi)
+    monkeypatch.setitem(sys.modules, "pydantic_ai.models", object())
+    monkeypatch.setitem(sys.modules, "pydantic_ai.models.instrumented", FakeInstrumented)
 
     story.when("autotel is initialized with pydantic_ai=True")
     init(
@@ -120,6 +129,7 @@ def test_pydantic_ai_flag_instruments_all_agents_story(monkeypatch: Any) -> None
 
     story.then("Agent.instrument_all is called")
     assert FakeAgent.called is True
+    assert FakeAgent.settings.options == {"version": 6}
 
 
 def test_raw_otel_config_strings_can_be_reused_story(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -513,7 +513,7 @@ with tracer.start_as_current_span("llm.chat") as span:
 from autotel import trace_llm
 
 
-@trace_llm(model="gpt-4-turbo", operation="chat", system="openai")
+@trace_llm(model="gpt-4-turbo", operation="chat", provider="openai")
 async def generate_response(ctx, prompt: str):
     # Semantic conventions added automatically!
     response = await openai.chat.completions.create(
@@ -521,8 +521,8 @@ async def generate_response(ctx, prompt: str):
     )
 
     # Just add usage metrics
-    ctx.set_attribute("gen.ai.usage.prompt_tokens", response.usage.prompt_tokens)
-    ctx.set_attribute("gen.ai.usage.completion_tokens", response.usage.completion_tokens)
+    ctx.set_attribute("gen_ai.usage.input_tokens", response.usage.prompt_tokens)
+    ctx.set_attribute("gen_ai.usage.output_tokens", response.usage.completion_tokens)
 
     return response.choices[0].message.content
 ```

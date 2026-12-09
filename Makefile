@@ -1,4 +1,4 @@
-.PHONY: install test test-examples verify-examples lint format type-check quality clean build check-dist publish-testpypi publish-pypi
+.PHONY: install test test-examples verify-examples lint format type-check ratchet quality semconv semconv-check clean build check-dist publish-testpypi publish-pypi
 
 install:
 	uv pip install -e ".[dev]"
@@ -28,7 +28,16 @@ format:
 type-check:
 	mypy src
 
+ratchet:  # Needs the autoratchet CLI on PATH
+	autoratchet check --base main . ':!tests'
+
 quality: lint type-check test verify-examples
+
+semconv:  # Regenerate src/autotel/semconv_genai.py from a semantic-conventions-genai checkout
+	uv run --with pyyaml python scripts/gen_semconv_genai.py $(SEMCONV_GENAI)
+
+semconv-check:
+	uv run --with pyyaml python scripts/gen_semconv_genai.py $(SEMCONV_GENAI) --check
 
 clean:
 	rm -rf build dist *.egg-info

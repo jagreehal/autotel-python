@@ -105,6 +105,18 @@ def test_empty_pydantic_ai_settings_still_instrument():
     assert Agent._instrument_default is not False
 
 
+def test_pydantic_ai_uses_the_format_matching_the_genai_conventions():
+    pytest.importorskip("pydantic_ai")
+    from pydantic_ai import Agent
+
+    init(service="pydantic-ai-test", pydantic_ai=True)
+    defaults = Agent._instrument_default
+    init(service="pydantic-ai-test", pydantic_ai={"version": 5})
+
+    assert defaults.version == 6
+    assert Agent._instrument_default.version == 5
+
+
 def test_flush_does_not_shut_telemetry_down():
     """The Lambda case: flush() per invocation, and the next invocation on a
     warm container still exports."""

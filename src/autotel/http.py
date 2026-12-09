@@ -94,8 +94,6 @@ def _client_span(
             yield span, recorded
         except Exception as e:
             span.set_attribute("error.type", type(e).__qualname__)
-            span.record_exception(e)
-            span.set_status(StatusCode.ERROR, str(e))
             raise
         finally:
             elapsed_ms = (time.perf_counter() - start) * 1000

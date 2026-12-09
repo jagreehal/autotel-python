@@ -8,4 +8,4 @@ npx skills add jagreehal/autotel-python --skill autotel-python
 
 | Skill | Covers |
 | --- | --- |
-| [`autotel-python`](autotel-python/SKILL.md) | Setup, choosing an API, server integrations, database and GenAI helpers, tail sampling, redaction and testing |
+| [`autotel-python`](autotel-python/SKILL.md) | Setup, choosing an API, server integrations, database, GenAI and MCP telemetry, tail sampling, redaction and testing |

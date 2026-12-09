@@ -1,6 +1,5 @@
 """
 BEFORE autotel: Manual Context Propagation for MCP Servers
-Based on: langfuse-examples/applications/mcp-tracing/src/utils/otel_utils.py
 
 This requires 135 lines of manual code to handle context propagation!
 """

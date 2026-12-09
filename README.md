@@ -266,6 +266,12 @@ autotel automatically:
 - Injects context into outgoing calls
 - Handles both sync and async
 - Works across HTTP, stdio, SSE
+- Follows the OTel MCP semantic conventions: `tools/call get_weather` CLIENT and
+  SERVER spans, `mcp.client.operation.duration`, `mcp.server.operation.duration`
+  and the session durations. With the `mcp` SDK 2.x it covers requests and
+  notifications in both directions
+- Records tool arguments, tool results and prompt variables only when you opt in:
+  `enable_mcp_auto_instrumentation(config=McpInstrumentationConfig(capture_args=True, capture_results=True))`
 
 Need lower-level access? Use the MCP helpers directly:
 - `inject_otel_context_to_meta()` / `extract_otel_context_from_meta()` for manual propagation
@@ -487,23 +493,24 @@ Automatically adds Gen AI semantic conventions for LLM operations:
 from autotel import trace_llm
 
 
-@trace_llm(model="gpt-4-turbo", operation="chat", system="openai")
+@trace_llm(model="gpt-4-turbo", operation="chat", provider="openai")
 async def generate_response(ctx, prompt: str):
     response = await openai.chat.completions.create(
         model="gpt-4-turbo", messages=[{"role": "user", "content": prompt}]
     )
 
     # Add token usage metrics
-    ctx.set_attribute("gen_ai.usage.completion_tokens", response.usage.completion_tokens)
-    ctx.set_attribute("gen_ai.usage.prompt_tokens", response.usage.prompt_tokens)
+    ctx.set_attribute("gen_ai.usage.output_tokens", response.usage.completion_tokens)
+    ctx.set_attribute("gen_ai.usage.input_tokens", response.usage.prompt_tokens)
 
     return response.choices[0].message.content
 ```
 
-Automatically adds:
+Automatically adds, on a CLIENT span named `{operation} {model}`:
 - `gen_ai.request.model` - Model identifier
-- `gen_ai.operation.name` - Operation type (chat, completion, embedding)
-- `gen_ai.system` - AI system name (openai, anthropic, cohere)
+- `gen_ai.operation.name` - Operation type (chat, text_completion, generate_content, embeddings)
+- `gen_ai.provider.name` - Provider (openai, anthropic, aws.bedrock)
+- `error.type` - When the call raises
 
 Common use cases:
 - Chat completions with OpenAI, Anthropic Claude, Cohere
@@ -1234,7 +1241,7 @@ forecast = long.forecast(expected_events=1000, failure_fraction=0.01)
 
 ## Runtime and GenAI Metrics
 
-`register_runtime_metrics()` reports GC, CPU, thread and peak-memory metrics. `GenAiMetrics` records `gen_ai.client.operation.duration` and `gen_ai.client.token.usage`, and `record_evaluation(ctx, name, score, label)` attaches an evaluation score to a span.
+`register_runtime_metrics()` reports GC, CPU, thread and peak-memory metrics. `GenAiMetrics` records the GenAI client metrics: `gen_ai.client.inference.duration`, the `gen_ai.client.inference.operation.*_tokens` histograms and `gen_ai.client.inference.usage.*_tokens` counters for inference, the embeddings equivalents, and `gen_ai.client.operation.duration` for anything else. `record_evaluation(ctx, name, score, label, explanation=...)` records a `gen_ai.evaluation.result` event on a span.
 
 ## Configuration
 
@@ -1602,11 +1609,13 @@ Requires: `pip install traceloop`
 from autotel import execute_tool, invoke_agent
 
 with invoke_agent(agent_name="support", model="gpt-4o"):
-    with execute_tool("refund_lookup", tool_call_id="call-1", arguments='{"order_id":"1"}'):
+    with execute_tool("refund_lookup", tool_call_id="call-1", tool_type="function"):
         result = lookup_refund("1")
 ```
 
-`execute_tool()` also records a `gen_ai.tool.call` event. Pass `record_event=False` to skip it.
+The spans are named `invoke_agent support` and `execute_tool refund_lookup`, and record `gen_ai.invoke_agent.duration` and `gen_ai.execute_tool.duration`. `arguments=` sets the opt-in `gen_ai.tool.call.arguments`; leave it out for payloads with personal data.
+
+The `gen_ai.*` and `mcp.*` names come from `autotel.semconv_genai`, generated from the [GenAI semantic conventions](https://github.com/open-telemetry/semantic-conventions-genai) with `make semconv SEMCONV_GENAI=path/to/semantic-conventions-genai`.
 
 ## Validation
 

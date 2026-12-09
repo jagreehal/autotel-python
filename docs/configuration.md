@@ -72,8 +72,8 @@ you use it; defaults stay sensible and quiet.
 
 | Parameter | Default | Purpose |
 |---|---|---|
-| `instrumentation` | — | List of integrations to auto-instrument (e.g. FastAPI, Django, Flask). |
-| `pydantic_ai` | `False` | Auto-instrument Pydantic AI agents. `True` uses defaults; a mapping sets `InstrumentationSettings` (e.g. `{"include_content": False}`). |
+| `instrumentation` | — | List of integrations to auto-instrument (e.g. FastAPI, Django, Flask). `"mcp"` traces MCP clients and servers. |
+| `pydantic_ai` | `False` | Auto-instrument Pydantic AI agents. `True` uses Pydantic AI's instrumentation format 6; a mapping sets `InstrumentationSettings` (e.g. `{"include_content": False}`). |
 | `openllmetry` | — | OpenLLMetry config to auto-instrument LLM SDKs. |
 
 ### Events & enrichment

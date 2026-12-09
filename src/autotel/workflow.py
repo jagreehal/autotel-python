@@ -317,8 +317,6 @@ class Workflow:
                 return result
 
             except Exception as e:
-                step_span.record_exception(e)
-                step_span.set_status(StatusCode.ERROR, str(e))
                 self._completed_steps.append(StepResult(name=name, success=False, error=e))
                 raise
 
@@ -368,8 +366,6 @@ class Workflow:
                 return result
 
             except Exception as e:
-                step_span.record_exception(e)
-                step_span.set_status(StatusCode.ERROR, str(e))
                 self._completed_steps.append(StepResult(name=name, success=False, error=e))
                 raise
 
@@ -395,6 +391,7 @@ class Workflow:
             self._tracer.start_as_current_span(
                 self.name,
                 kind=SpanKind.INTERNAL,
+                record_exception=False,
             ) as span,
         ):
             self._workflow_span = span
@@ -413,6 +410,7 @@ class Workflow:
             except Exception as e:
                 self._status = WorkflowStatus.FAILED
                 span.set_attribute("workflow.status", self._status.value)
+                # Recorded here so the span has it even if a compensation is interrupted.
                 span.record_exception(e)
                 span.set_status(StatusCode.ERROR, str(e))
                 span.add_event("workflow.failed", {"error": str(e)})
@@ -436,6 +434,7 @@ class Workflow:
             self._tracer.start_as_current_span(
                 self.name,
                 kind=SpanKind.INTERNAL,
+                record_exception=False,
             ) as span,
         ):
             self._workflow_span = span
@@ -454,6 +453,7 @@ class Workflow:
             except Exception as e:
                 self._status = WorkflowStatus.FAILED
                 span.set_attribute("workflow.status", self._status.value)
+                # Recorded here so the span has it even if a compensation is interrupted.
                 span.record_exception(e)
                 span.set_status(StatusCode.ERROR, str(e))
                 span.add_event("workflow.failed", {"error": str(e)})
@@ -611,51 +611,43 @@ class Saga:
             completed: list[tuple[SagaStep, Any]] = []
             results: list[Any] = []
 
-            try:
-                for i, step in enumerate(self._steps):
-                    with self._tracer.start_as_current_span(
-                        f"{self.name}.{step.name}",
-                        kind=SpanKind.INTERNAL,
-                    ) as step_span:
-                        step_span.set_attribute("saga.step.name", step.name)
-                        step_span.set_attribute("saga.step.index", i)
-                        step_ctx = TraceContext(step_span)
+            for i, step in enumerate(self._steps):
+                with self._tracer.start_as_current_span(
+                    f"{self.name}.{step.name}",
+                    kind=SpanKind.INTERNAL,
+                ) as step_span:
+                    step_span.set_attribute("saga.step.name", step.name)
+                    step_span.set_attribute("saga.step.index", i)
+                    step_ctx = TraceContext(step_span)
 
-                        try:
-                            if asyncio.iscoroutinefunction(step.action):
-                                result = await step.action(step_ctx, *step.args, **step.kwargs)
-                            else:
-                                result = step.action(step_ctx, *step.args, **step.kwargs)
+                    try:
+                        if asyncio.iscoroutinefunction(step.action):
+                            result = await step.action(step_ctx, *step.args, **step.kwargs)
+                        else:
+                            result = step.action(step_ctx, *step.args, **step.kwargs)
 
-                            completed.append((step, result))
-                            results.append(result)
-                            step_span.add_event("saga.step.completed")
+                        completed.append((step, result))
+                        results.append(result)
+                        step_span.add_event("saga.step.completed")
 
-                        except Exception as e:
-                            step_span.record_exception(e)
-                            step_span.set_status(StatusCode.ERROR, str(e))
+                    except Exception as e:
+                        step_span.record_exception(e)
+                        step_span.set_status(StatusCode.ERROR, str(e))
 
-                            # Run compensations
-                            await self._compensate(ctx, completed)
+                        # Run compensations
+                        await self._compensate(ctx, completed)
 
-                            saga_span.set_attribute("saga.status", "failed")
-                            saga_span.set_attribute("saga.failed_step", step.name)
-                            saga_span.add_event(
-                                "saga.failed",
-                                {"step": step.name, "error": str(e)},
-                            )
-                            raise SagaFailed(step.name, e, len(completed)) from e
+                        saga_span.set_attribute("saga.status", "failed")
+                        saga_span.set_attribute("saga.failed_step", step.name)
+                        saga_span.add_event(
+                            "saga.failed",
+                            {"step": step.name, "error": str(e)},
+                        )
+                        raise SagaFailed(step.name, e, len(completed)) from e
 
-                saga_span.set_attribute("saga.status", "completed")
-                saga_span.add_event("saga.completed")
-                return results
-
-            except SagaFailed:
-                raise
-            except Exception as e:
-                saga_span.record_exception(e)
-                saga_span.set_status(StatusCode.ERROR, str(e))
-                raise
+            saga_span.set_attribute("saga.status", "completed")
+            saga_span.add_event("saga.completed")
+            return results
 
     def execute_sync(self) -> list[Any]:
         """Execute the saga synchronously.
@@ -678,46 +670,38 @@ class Saga:
             completed: list[tuple[SagaStep, Any]] = []
             results: list[Any] = []
 
-            try:
-                for i, step in enumerate(self._steps):
-                    with self._tracer.start_as_current_span(
-                        f"{self.name}.{step.name}",
-                        kind=SpanKind.INTERNAL,
-                    ) as step_span:
-                        step_span.set_attribute("saga.step.name", step.name)
-                        step_span.set_attribute("saga.step.index", i)
-                        step_ctx = TraceContext(step_span)
+            for i, step in enumerate(self._steps):
+                with self._tracer.start_as_current_span(
+                    f"{self.name}.{step.name}",
+                    kind=SpanKind.INTERNAL,
+                ) as step_span:
+                    step_span.set_attribute("saga.step.name", step.name)
+                    step_span.set_attribute("saga.step.index", i)
+                    step_ctx = TraceContext(step_span)
 
-                        try:
-                            result = step.action(step_ctx, *step.args, **step.kwargs)
-                            completed.append((step, result))
-                            results.append(result)
-                            step_span.add_event("saga.step.completed")
+                    try:
+                        result = step.action(step_ctx, *step.args, **step.kwargs)
+                        completed.append((step, result))
+                        results.append(result)
+                        step_span.add_event("saga.step.completed")
 
-                        except Exception as e:
-                            step_span.record_exception(e)
-                            step_span.set_status(StatusCode.ERROR, str(e))
+                    except Exception as e:
+                        step_span.record_exception(e)
+                        step_span.set_status(StatusCode.ERROR, str(e))
 
-                            self._compensate_sync(ctx, completed)
+                        self._compensate_sync(ctx, completed)
 
-                            saga_span.set_attribute("saga.status", "failed")
-                            saga_span.set_attribute("saga.failed_step", step.name)
-                            saga_span.add_event(
-                                "saga.failed",
-                                {"step": step.name, "error": str(e)},
-                            )
-                            raise SagaFailed(step.name, e, len(completed)) from e
+                        saga_span.set_attribute("saga.status", "failed")
+                        saga_span.set_attribute("saga.failed_step", step.name)
+                        saga_span.add_event(
+                            "saga.failed",
+                            {"step": step.name, "error": str(e)},
+                        )
+                        raise SagaFailed(step.name, e, len(completed)) from e
 
-                saga_span.set_attribute("saga.status", "completed")
-                saga_span.add_event("saga.completed")
-                return results
-
-            except SagaFailed:
-                raise
-            except Exception as e:
-                saga_span.record_exception(e)
-                saga_span.set_status(StatusCode.ERROR, str(e))
-                raise
+            saga_span.set_attribute("saga.status", "completed")
+            saga_span.add_event("saga.completed")
+            return results
 
     async def _compensate(
         self,

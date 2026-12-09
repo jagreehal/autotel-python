@@ -1,0 +1,21 @@
+name: AutoRatchet
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  ratchet:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: jagreehal/autoratchet@v0.7.0
+        with:
+          # Every assert counts as a branch, so tests are left out.
+          path: ". :!tests"
+          # A maintainer adds the complexity-override-approved label to accept an override.
+          override-approval: label

@@ -46,6 +46,7 @@ async def create_user(ctx, data):
 - ✅ Framework integrations: FastAPI, Django, Flask middleware
 - ✅ Serverless support: AWS Lambda, Google Cloud Functions, Azure Functions
 - ✅ OpenLLMetry integration: auto-instrument LLM SDKs
+- ✅ GenAI and MCP telemetry that follows the OTel semantic conventions
 - ✅ Validation utilities: event name and attribute validation
 
 ### Event-Driven Observability

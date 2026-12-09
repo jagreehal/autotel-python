@@ -20,7 +20,7 @@ init(service="semantic-helpers-demo")
 # ============================================================================
 
 
-@trace_llm(model="gpt-4-turbo", operation="chat", system="openai")
+@trace_llm(model="gpt-4-turbo", operation="chat", provider="openai")
 async def generate_chat_response(ctx, prompt: str) -> None:
     """
     Example LLM operation with automatic Gen AI semantic conventions.
@@ -28,14 +28,14 @@ async def generate_chat_response(ctx, prompt: str) -> None:
     Automatically adds:
     - gen_ai.request.model: "gpt-4-turbo"
     - gen_ai.operation.name: "chat"
-    - gen_ai.system: "openai"
+    - gen_ai.provider.name: "openai"
     """
     # Simulate LLM API call
     await asyncio.sleep(0.1)
 
     # Add additional metrics (token usage, etc.)
-    ctx.set_attribute("gen_ai.usage.prompt_tokens", 50)
-    ctx.set_attribute("gen_ai.usage.completion_tokens", 120)
+    ctx.set_attribute("gen_ai.usage.input_tokens", 50)
+    ctx.set_attribute("gen_ai.usage.output_tokens", 120)
     ctx.set_attribute("gen_ai.usage.total_tokens", 170)
     ctx.set_attribute("gen_ai.request.temperature", 0.7)
     ctx.set_attribute("gen_ai.request.max_tokens", 500)
@@ -44,15 +44,15 @@ async def generate_chat_response(ctx, prompt: str) -> None:
     return "This is a simulated response from GPT-4"
 
 
-@trace_llm(model="text-embedding-3-small", operation="embedding", system="openai")
+@trace_llm(model="text-embedding-3-small", operation="embeddings", provider="openai")
 async def embed_text(ctx, text: str) -> None:
     """
     Example embedding operation.
 
     Automatically adds:
     - gen_ai.request.model: "text-embedding-3-small"
-    - gen_ai.operation.name: "embedding"
-    - gen_ai.system: "openai"
+    - gen_ai.operation.name: "embeddings"
+    - gen_ai.provider.name: "openai"
     """
     # Simulate embedding API call
     await asyncio.sleep(0.05)
@@ -64,7 +64,7 @@ async def embed_text(ctx, text: str) -> None:
     return [0.1, 0.2, 0.3]  # Simulated embedding vector
 
 
-@trace_llm(model="claude-3-opus-20240229", operation="chat", system="anthropic")
+@trace_llm(model="claude-3-opus-20240229", operation="chat", provider="anthropic")
 async def generate_with_claude(ctx, messages: list) -> None:
     """
     Example Anthropic Claude operation.
@@ -264,7 +264,7 @@ async def process_task(ctx, task_id: str, task_data: dict[str, Any]) -> None:
 # ============================================================================
 
 
-@trace_llm(model="gpt-4-turbo", operation="chat", system="openai")
+@trace_llm(model="gpt-4-turbo", operation="chat", provider="openai")
 async def process_user_request(ctx, user_id: str, prompt: str) -> None:
     """
     Complex example combining multiple traced operations.
@@ -286,7 +286,7 @@ async def process_user_request(ctx, user_id: str, prompt: str) -> None:
         return cached_response
 
     # 3. Generate LLM response (this is traced by the parent decorator)
-    ctx.set_attribute("gen_ai.usage.prompt_tokens", len(prompt.split()))
+    ctx.set_attribute("gen_ai.usage.input_tokens", len(prompt.split()))
     response = f"AI response for: {prompt}"
 
     # 4. Publish event

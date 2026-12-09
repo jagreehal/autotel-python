@@ -1,6 +1,8 @@
 """Tests for MCP instrumentation and context propagation."""
 
 from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import date
 from typing import Any
 
 import pytest
@@ -9,6 +11,7 @@ from opentelemetry import context, trace
 from autotel import init
 from autotel.exporters import InMemorySpanExporter
 from autotel.mcp import (
+    McpInstrumentationConfig,
     activate_trace_context,
     extract_otel_context_from_meta,
     inject_otel_context_to_meta,
@@ -86,12 +89,17 @@ async def test_instrument_mcp_client_injects_meta_and_traces(
     assert injected_meta and injected_meta.get("traceparent")
 
     spans = exporter.get_finished_spans()
-    client_span = next(span for span in spans if span.name.startswith("mcp.client.call_tool"))
+    client_span = next(span for span in spans if span.name == "tools/call echo")
 
+    assert client_span.kind is trace.SpanKind.CLIENT
     assert client_span.context.trace_id == parent_trace_id
-    assert client_span.attributes is not None
-    assert client_span.attributes.get("mcp.client.name") == "echo"
-    assert client_span.attributes.get("mcp.client.operation") == "call_tool"
+    # The client span, not the caller's, is what the server continues.
+    assert injected_meta["traceparent"].split("-")[2] == format(client_span.context.span_id, "016x")
+    assert dict(client_span.attributes or {}) == {
+        "mcp.method.name": "tools/call",
+        "gen_ai.operation.name": "execute_tool",
+        "gen_ai.tool.name": "echo",
+    }
 
 
 @pytest.mark.asyncio
@@ -181,12 +189,16 @@ async def test_instrument_mcp_server_extracts_meta_and_traces(
     assert result["trace_id"] == parent_trace_id
 
     spans = exporter.get_finished_spans()
-    server_span = next(span for span in spans if span.name.startswith("mcp.server.tool"))
+    server_span = next(span for span in spans if span.name == "tools/call echo")
 
+    assert server_span.kind is trace.SpanKind.SERVER
     assert server_span.attributes is not None
-    assert server_span.attributes.get("mcp.type") == "tool"
-    assert server_span.attributes.get("mcp.tool.name") == "echo"
+    assert server_span.attributes.get("mcp.method.name") == "tools/call"
+    assert server_span.attributes.get("gen_ai.tool.name") == "echo"
+    assert "gen_ai.tool.call.arguments" not in server_span.attributes  # opt-in
     assert server_span.context.trace_id == parent.get_span_context().trace_id
+    assert server_span.parent is not None
+    assert server_span.parent.span_id == parent.get_span_context().span_id
 
 
 @pytest.mark.asyncio
@@ -214,3 +226,44 @@ async def test_instrument_real_mcp_client_propagates_over_stateless_protocol(
 
     trace_id = parent.get_span_context().trace_id
     assert seen == [trace_id, trace_id]
+
+
+@dataclass
+class _FastMcpResult:
+    """Shaped like fastmcp's client ``CallToolResult``."""
+
+    content: list[str]
+    structured_content: dict[str, int] | None = None
+    is_error: bool = False
+
+
+_CIRCULAR: list[object] = []
+_CIRCULAR.append(_CIRCULAR)
+
+
+@pytest.mark.parametrize(
+    ("answer", "recorded"),
+    [
+        ({"temperature": 72}, '{"temperature": 72}'),
+        ({"structuredContent": {"t": 1}, "content": []}, '{"t": 1}'),
+        ({"structuredContent": None, "content": ["hi"]}, ("hi",)),
+        (_FastMcpResult(["hi"], {"t": 1}), '{"t": 1}'),
+        (_FastMcpResult(["hi"]), ("hi",)),
+        ({"when": date(2026, 1, 2)}, '{"when": "2026-01-02"}'),
+        ("sunny", "sunny"),
+        (_CIRCULAR, "[[...]]"),
+        ({"isError": True}, None),
+    ],
+)
+def test_capture_results_records_what_the_handler_returned(
+    exporter: InMemorySpanExporter, answer: object, recorded: object
+) -> None:
+    class Server:
+        def register_tool(self, name: str, config: dict[str, Any], handler: Any) -> None:
+            self.handler = handler
+
+    server = instrument_mcp_server(Server(), McpInstrumentationConfig(capture_results=True))
+    server.register_tool("weather", {}, lambda: answer)
+    assert server.handler() is answer
+    (span,) = exporter.get_finished_spans()
+    assert (span.attributes or {}).get("gen_ai.tool.call.result") == recorded

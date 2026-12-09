@@ -41,7 +41,7 @@ from dataclasses import dataclass
 from typing import Any, ParamSpec, TypeVar
 
 from opentelemetry import trace as otel_trace
-from opentelemetry.trace import Link, Span, SpanKind, StatusCode
+from opentelemetry.trace import Link, Span, SpanKind
 
 from .context import TraceContext
 from .decorators import CTX_PARAM_NAMES, _rewrite_signature_without_ctx
@@ -472,12 +472,9 @@ class ParkingLot:
                     span.set_attribute("parking_lot.context_found", False)
 
                     if require_parked_context:
-                        error = RuntimeError(
+                        raise RuntimeError(
                             f"Required parked context not found for key: {correlation_key}"
                         )
-                        span.record_exception(error)
-                        span.set_status(StatusCode.ERROR, str(error))
-                        raise error
 
                 if attributes:
                     for k, v in attributes.items():
@@ -512,16 +509,11 @@ class ParkingLot:
                             name, kind=SpanKind.SERVER, links=_links(parked_context)
                         ) as span,
                     ):
-                        try:
-                            _setup_span(span, correlation_key, parked_context, elapsed_ms)
-                            if needs_ctx:
-                                ctx = _make_ctx(span, parked_context, elapsed_ms, correlation_key)
-                                return await func(ctx, *args, **kwargs)  # type: ignore[arg-type, no-any-return]
-                            return await func(*args, **kwargs)  # type: ignore[no-any-return]
-                        except Exception as e:
-                            span.record_exception(e)
-                            span.set_status(StatusCode.ERROR, str(e))
-                            raise
+                        _setup_span(span, correlation_key, parked_context, elapsed_ms)
+                        if needs_ctx:
+                            ctx = _make_ctx(span, parked_context, elapsed_ms, correlation_key)
+                            return await func(ctx, *args, **kwargs)  # type: ignore[arg-type, no-any-return]
+                        return await func(*args, **kwargs)  # type: ignore[no-any-return]
 
                 if needs_ctx:
                     _rewrite_signature_without_ctx(async_wrapper, func)
@@ -551,16 +543,11 @@ class ParkingLot:
                             name, kind=SpanKind.SERVER, links=_links(parked_context)
                         ) as span,
                     ):
-                        try:
-                            _setup_span(span, correlation_key, parked_context, elapsed_ms)
-                            if needs_ctx:
-                                ctx = _make_ctx(span, parked_context, elapsed_ms, correlation_key)
-                                return func(ctx, *args, **kwargs)  # type: ignore[arg-type]
-                            return func(*args, **kwargs)
-                        except Exception as e:
-                            span.record_exception(e)
-                            span.set_status(StatusCode.ERROR, str(e))
-                            raise
+                        _setup_span(span, correlation_key, parked_context, elapsed_ms)
+                        if needs_ctx:
+                            ctx = _make_ctx(span, parked_context, elapsed_ms, correlation_key)
+                            return func(ctx, *args, **kwargs)  # type: ignore[arg-type]
+                        return func(*args, **kwargs)
 
                 if needs_ctx:
                     _rewrite_signature_without_ctx(sync_wrapper, func)

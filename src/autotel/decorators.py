@@ -161,18 +161,13 @@ def trace(
                     run_in_operation_context(span_name),
                     tracer.start_as_current_span(span_name) as span,
                 ):
-                    try:
-                        if needs_ctx:
-                            ctx = TraceContext(span)
-                            result = await fn(ctx, *args, **kwargs)  # type: ignore[arg-type]
-                        else:
-                            result = await fn(*args, **kwargs)
-                        _record_result(span, result, fail_on_err)
-                        return result  # type: ignore[no-any-return]
-                    except Exception as e:
-                        span.record_exception(e)
-                        span.set_status(StatusCode.ERROR, str(e))
-                        raise
+                    if needs_ctx:
+                        ctx = TraceContext(span)
+                        result = await fn(ctx, *args, **kwargs)  # type: ignore[arg-type]
+                    else:
+                        result = await fn(*args, **kwargs)
+                    _record_result(span, result, fail_on_err)
+                    return result  # type: ignore[no-any-return]
 
             if needs_ctx:
                 _rewrite_signature_without_ctx(async_wrapper, fn)
@@ -187,18 +182,13 @@ def trace(
                     run_in_operation_context(span_name),
                     tracer.start_as_current_span(span_name) as span,
                 ):
-                    try:
-                        if needs_ctx:
-                            ctx = TraceContext(span)
-                            result = fn(ctx, *args, **kwargs)  # type: ignore[arg-type]
-                        else:
-                            result = fn(*args, **kwargs)
-                        _record_result(span, result, fail_on_err)
-                        return result
-                    except Exception as e:
-                        span.record_exception(e)
-                        span.set_status(StatusCode.ERROR, str(e))
-                        raise
+                    if needs_ctx:
+                        ctx = TraceContext(span)
+                        result = fn(ctx, *args, **kwargs)  # type: ignore[arg-type]
+                    else:
+                        result = fn(*args, **kwargs)
+                    _record_result(span, result, fail_on_err)
+                    return result
 
             if needs_ctx:
                 _rewrite_signature_without_ctx(sync_wrapper, fn)

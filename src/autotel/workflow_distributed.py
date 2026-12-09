@@ -46,7 +46,7 @@ from typing import Any, Literal, ParamSpec, TypeVar
 
 from opentelemetry import trace as otel_trace
 from opentelemetry.propagate import inject
-from opentelemetry.trace import Span, SpanKind, StatusCode
+from opentelemetry.trace import Span, SpanKind
 
 from .business_baggage import create_safe_baggage_schema
 from .context import TraceContext
@@ -427,8 +427,6 @@ def trace_distributed_workflow(
                 "workflow.failed",
                 {"workflow.id": workflow_id, "workflow.error": str(exc)},
             )
-            span.record_exception(exc)
-            span.set_status(StatusCode.ERROR, str(exc))
 
         if inspect.iscoroutinefunction(func):
 
@@ -617,8 +615,6 @@ def trace_distributed_step(
                 "workflow.step.failed",
                 {"workflow.step.name": name, "workflow.step.error": str(exc)},
             )
-            span.record_exception(exc)
-            span.set_status(StatusCode.ERROR, str(exc))
 
         if inspect.iscoroutinefunction(func):
 

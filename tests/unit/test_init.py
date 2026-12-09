@@ -525,17 +525,26 @@ def test_init_simple_span_processor_mode_exports_immediately() -> None:
 def test_init_pydantic_ai_instruments_all_agents(monkeypatch: Any) -> None:
     """pydantic_ai=True should call Agent.instrument_all when available."""
 
+    class FakeSettings:
+        def __init__(self, **options: Any) -> None:
+            self.options = options
+
     class FakeAgent:
-        called = False
+        settings: Any = None
 
         @classmethod
-        def instrument_all(cls) -> None:
-            cls.called = True
+        def instrument_all(cls, settings: Any) -> None:
+            cls.settings = settings
 
     class FakePydanticAi:
         Agent = FakeAgent
 
+    class FakeInstrumented:
+        InstrumentationSettings = FakeSettings
+
     monkeypatch.setitem(sys.modules, "pydantic_ai", FakePydanticAi)
+    monkeypatch.setitem(sys.modules, "pydantic_ai.models", object())
+    monkeypatch.setitem(sys.modules, "pydantic_ai.models.instrumented", FakeInstrumented)
 
     init(
         service="test-pydantic-ai",
@@ -543,4 +552,4 @@ def test_init_pydantic_ai_instruments_all_agents(monkeypatch: Any) -> None:
         pydantic_ai=True,
     )
 
-    assert FakeAgent.called is True
+    assert FakeAgent.settings.options == {"version": 6}

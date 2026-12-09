@@ -1,4 +1,4 @@
-"""Tests for GenAI helper functions ported from Node autotel."""
+"""Tests for GenAI helper functions."""
 
 from typing import Any
 
@@ -104,7 +104,8 @@ def test_gen_ai_event_helpers_record_semconv_events(exporter: Any) -> None:
         "gen_ai.stream.first_token",
     ]
     assert events[0].attributes["gen_ai.request.model"] == "gpt-4o-mini"
-    assert events[1].attributes["gen_ai.response.finish_reasons"] == "stop"
+    assert events[1].attributes["gen_ai.response.finish_reasons"] == ("stop",)
     assert events[2].attributes["http.response.status_code"] == 429
     assert events[3].attributes["gen_ai.tool.name"] == "search"
+    assert events[3].attributes["gen_ai.tool.call.arguments"] == '{"q":"otel"}'
     assert events[4].attributes["gen_ai.stream.tokens_so_far"] == 1
