@@ -1,7 +1,7 @@
 [project]
 name = "autotel"
 dynamic = ["version"]
-description = "Write One, Observe Everywhere: OpenTelemetry for Python"
+description = "Write Once, Observe Everywhere: OpenTelemetry for Python"
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "MIT" }
