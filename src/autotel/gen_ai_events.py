@@ -1,11 +1,16 @@
-"""GenAI span event helpers aligned with OpenTelemetry semantic conventions."""
+"""autotel's own GenAI span events.
+
+These event names are autotel's, not the GenAI conventions' (which define only
+``gen_ai.evaluation.result`` and the inference details/exception events); their
+attributes use convention names where one exists.
+"""
 
 from __future__ import annotations
 
 from collections.abc import Sequence
 from typing import Protocol
 
-EventAttributes = dict[str, str | int | float | bool]
+EventAttributes = dict[str, str | int | float | bool | list[str]]
 
 
 class EventRecorder(Protocol):
@@ -56,7 +61,7 @@ def record_response_received(
     if total_tokens is not None:
         attrs["gen_ai.usage.total_tokens"] = total_tokens
     if finish_reasons:
-        attrs["gen_ai.response.finish_reasons"] = ",".join(finish_reasons)
+        attrs["gen_ai.response.finish_reasons"] = list(finish_reasons)
     ctx.add_event("gen_ai.response.received", attrs)
 
 
@@ -91,7 +96,7 @@ def record_tool_call(
     if tool_call_id:
         attrs["gen_ai.tool.call.id"] = tool_call_id
     if arguments:
-        attrs["gen_ai.tool.arguments"] = arguments
+        attrs["gen_ai.tool.call.arguments"] = arguments
     ctx.add_event("gen_ai.tool.call", attrs)
 
 

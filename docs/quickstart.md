@@ -241,10 +241,10 @@ from autotel import trace_llm, trace_db, trace_http
 
 
 # LLM operations
-@trace_llm(model="gpt-4-turbo", operation="chat", system="openai")
+@trace_llm(model="gpt-4-turbo", operation="chat", provider="openai")
 async def generate_response(ctx, prompt: str):
     response = await openai.chat.completions.create(...)
-    ctx.set_attribute("gen_ai.usage.prompt_tokens", response.usage.prompt_tokens)
+    ctx.set_attribute("gen_ai.usage.input_tokens", response.usage.prompt_tokens)
     return response
 
 

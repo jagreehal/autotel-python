@@ -6,11 +6,13 @@ OpenTelemetry semantic convention attributes for common operation types.
 
 import functools
 import inspect
-from collections.abc import Callable
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import contextmanager
 from typing import Any, ParamSpec, TypeVar
 
 from opentelemetry import trace as otel_trace
-from opentelemetry.trace import SpanKind, StatusCode
+from opentelemetry.trace import SpanKind
+from opentelemetry.util.types import AttributeValue
 
 from .context import TraceContext
 from .decorators import CTX_PARAM_NAMES, _rewrite_signature_without_ctx
@@ -33,12 +35,36 @@ def _messaging_kind(operation: str | None) -> SpanKind:
     return SpanKind.CLIENT
 
 
+_LEGACY_OPERATIONS = {"completion": "text_completion", "embedding": "embeddings"}
+
+
+@contextmanager
+def _llm_span(name: str, attributes: Mapping[str, AttributeValue]) -> Iterator[TraceContext]:
+    """A CLIENT span for one LLM call, with ``error.type`` when the call raises."""
+    tracer = otel_trace.get_tracer(__name__)
+    with (
+        run_in_operation_context(name),
+        tracer.start_as_current_span(name, kind=SpanKind.CLIENT) as span,
+    ):
+        for key, value in attributes.items():
+            if value is not None:
+                primitive = isinstance(value, str | bool | int | float)
+                span.set_attribute(key, value if primitive else str(value))
+        try:
+            yield TraceContext(span)
+        except Exception as e:
+            span.set_attribute("error.type", type(e).__qualname__)
+            raise
+
+
 def trace_llm(
     model: str,
     operation: str = "chat",
     system: str | None = None,
     attributes: dict[str, Any] | None = None,
     name: str | None = None,
+    *,
+    provider: str | None = None,
 ) -> Callable[[Callable[P, R]], Callable[P, R]]:
     """
     Trace LLM/AI operations with Gen AI semantic conventions.
@@ -49,19 +75,20 @@ def trace_llm(
 
     Semantic conventions automatically added:
     - gen_ai.request.model: The model identifier (e.g., "gpt-4-turbo", "claude-3-opus")
-    - gen_ai.operation.name: The operation type (e.g., "chat", "completion", "embedding")
-    - gen_ai.system: The AI system name (e.g., "openai", "anthropic")
+    - gen_ai.operation.name: The operation type (e.g., "chat", "text_completion", "embeddings")
+    - gen_ai.provider.name: The provider (e.g., "openai", "anthropic", "aws.bedrock")
+
+    The span is a CLIENT span named ``{operation} {model}``.
 
     Args:
         model: Model identifier (e.g., "gpt-4-turbo", "claude-3-opus")
-        operation: Operation type (default: "chat"). Common values:
-            - "chat": Chat completion
-            - "completion": Text completion
-            - "embedding": Text embedding
-            - "streaming": Streaming response
-        system: AI system name (e.g., "openai", "anthropic", "cohere")
+        operation: ``gen_ai.operation.name`` (default: "chat"). Well-known values
+            include "chat", "text_completion", "generate_content" and "embeddings";
+            the older "completion" and "embedding" are mapped to them.
+        system: Deprecated alias of ``provider``.
         attributes: Additional custom attributes to add to the span
-        name: Optional custom span name (defaults to function name)
+        name: Optional custom span name (defaults to ``{operation} {model}``)
+        provider: ``gen_ai.provider.name`` (e.g., "openai", "anthropic", "aws.bedrock")
 
     Returns:
         Decorator function that wraps the target function with LLM tracing
@@ -70,21 +97,21 @@ def trace_llm(
         >>> from autotel import trace_llm
         >>> import openai
         >>>
-        >>> @trace_llm(model="gpt-4-turbo", operation="chat", system="openai")
+        >>> @trace_llm(model="gpt-4-turbo", operation="chat", provider="openai")
         >>> async def generate_response(ctx, prompt: str):
         ...     response = await openai.chat.completions.create(
         ...         model="gpt-4-turbo",
         ...         messages=[{"role": "user", "content": prompt}]
         ...     )
         ...     # Add token usage metrics
-        ...     ctx.set_attribute("gen_ai.usage.completion_tokens",
+        ...     ctx.set_attribute("gen_ai.usage.output_tokens",
         ...                       response.usage.completion_tokens)
-        ...     ctx.set_attribute("gen_ai.usage.prompt_tokens",
+        ...     ctx.set_attribute("gen_ai.usage.input_tokens",
         ...                       response.usage.prompt_tokens)
         ...     return response.choices[0].message.content
 
         >>> # Without ctx parameter (attributes set automatically, no manual additions)
-        >>> @trace_llm(model="text-embedding-3-small", operation="embedding", system="openai")
+        >>> @trace_llm(model="text-embedding-3-small", operation="embeddings", provider="openai")
         >>> async def embed_text(text: str):
         ...     return await openai.embeddings.create(
         ...         model="text-embedding-3-small",
@@ -94,95 +121,39 @@ def trace_llm(
     Best Practices:
         - Add token usage with gen_ai.usage.* attributes
         - Add request/response metadata with gen_ai.request.* and gen_ai.response.*
-        - Add cost tracking with gen_ai.usage.cost if available
         - Consider adding gen_ai.request.temperature, gen_ai.request.max_tokens, etc.
     """
 
+    gen_ai_operation = _LEGACY_OPERATIONS.get(operation, operation)
+    span_name = name or f"{gen_ai_operation} {model}"
+    span_attributes = {
+        "gen_ai.request.model": model,
+        "gen_ai.operation.name": gen_ai_operation,
+        "gen_ai.provider.name": provider or system,
+        **(attributes or {}),
+    }
+
     def decorator(func: Callable[P, R]) -> Callable[P, R]:
         # Detect if function expects ctx parameter
-        sig = inspect.signature(func)
-        params = list(sig.parameters.keys())
-        needs_ctx = len(params) > 0 and params[0] in CTX_PARAM_NAMES
+        params = list(inspect.signature(func).parameters)
+        needs_ctx = bool(params) and params[0] in CTX_PARAM_NAMES
 
-        # Infer span name
-        span_name = name or func.__name__
+        @functools.wraps(func)
+        async def async_wrapper(*args: P.args, **kwargs: P.kwargs) -> R:
+            with _llm_span(span_name, span_attributes) as ctx:
+                call = functools.partial(func, ctx) if needs_ctx else func  # type: ignore[arg-type]
+                return await call(*args, **kwargs)  # type: ignore[no-any-return, misc]
 
-        if inspect.iscoroutinefunction(func):
+        @functools.wraps(func)
+        def sync_wrapper(*args: P.args, **kwargs: P.kwargs) -> R:
+            with _llm_span(span_name, span_attributes) as ctx:
+                call = functools.partial(func, ctx) if needs_ctx else func  # type: ignore[arg-type]
+                return call(*args, **kwargs)
 
-            @functools.wraps(func)
-            async def async_wrapper(*args: P.args, **kwargs: P.kwargs) -> R:
-                tracer = otel_trace.get_tracer(__name__)
-                with (
-                    run_in_operation_context(span_name),
-                    tracer.start_as_current_span(span_name, kind=SpanKind.CLIENT) as span,
-                ):
-                    try:
-                        # Add semantic convention attributes
-                        span.set_attribute("gen_ai.request.model", model)
-                        span.set_attribute("gen_ai.operation.name", operation)
-                        if system:
-                            span.set_attribute("gen_ai.system", system)
-
-                        # Add custom attributes if provided
-                        if attributes:
-                            for key, value in attributes.items():
-                                if isinstance(value, str | bool | int | float):
-                                    span.set_attribute(key, value)
-                                else:
-                                    span.set_attribute(key, str(value))
-
-                        if needs_ctx:
-                            ctx = TraceContext(span)
-                            result = await func(ctx, *args, **kwargs)  # type: ignore[arg-type]
-                            return result  # type: ignore[no-any-return]
-                        result = await func(*args, **kwargs)
-                        return result  # type: ignore[no-any-return]
-                    except Exception as e:
-                        span.record_exception(e)
-                        span.set_status(StatusCode.ERROR, str(e))
-                        raise
-
-            if needs_ctx:
-                _rewrite_signature_without_ctx(async_wrapper, func)
-            return async_wrapper  # type: ignore[return-value]
-        else:
-
-            @functools.wraps(func)
-            def sync_wrapper(*args: P.args, **kwargs: P.kwargs) -> R:
-                tracer = otel_trace.get_tracer(__name__)
-                with (
-                    run_in_operation_context(span_name),
-                    tracer.start_as_current_span(span_name, kind=SpanKind.CLIENT) as span,
-                ):
-                    try:
-                        # Add semantic convention attributes
-                        span.set_attribute("gen_ai.request.model", model)
-                        span.set_attribute("gen_ai.operation.name", operation)
-                        if system:
-                            span.set_attribute("gen_ai.system", system)
-
-                        # Add custom attributes if provided
-                        if attributes:
-                            for key, value in attributes.items():
-                                if isinstance(value, str | bool | int | float):
-                                    span.set_attribute(key, value)
-                                else:
-                                    span.set_attribute(key, str(value))
-
-                        if needs_ctx:
-                            ctx = TraceContext(span)
-                            result = func(ctx, *args, **kwargs)  # type: ignore[arg-type]
-                            return result
-                        result = func(*args, **kwargs)
-                        return result
-                    except Exception as e:
-                        span.record_exception(e)
-                        span.set_status(StatusCode.ERROR, str(e))
-                        raise
-
-            if needs_ctx:
-                _rewrite_signature_without_ctx(sync_wrapper, func)
-            return sync_wrapper
+        wrapper = async_wrapper if inspect.iscoroutinefunction(func) else sync_wrapper
+        if needs_ctx:
+            _rewrite_signature_without_ctx(wrapper, func)
+        return wrapper  # type: ignore[return-value]
 
     return decorator
 
@@ -284,34 +255,29 @@ def trace_db(
                         },
                     ),
                 ):
-                    try:
-                        # Add semantic convention attributes
-                        span.set_attribute("db.system.name", system)
-                        if operation:
-                            span.set_attribute("db.operation.name", operation)
-                        if db_name:
-                            span.set_attribute("db.namespace", db_name)
-                        if collection:
-                            span.set_attribute("db.collection.name", collection)
+                    # Add semantic convention attributes
+                    span.set_attribute("db.system.name", system)
+                    if operation:
+                        span.set_attribute("db.operation.name", operation)
+                    if db_name:
+                        span.set_attribute("db.namespace", db_name)
+                    if collection:
+                        span.set_attribute("db.collection.name", collection)
 
-                        # Add custom attributes if provided
-                        if attributes:
-                            for key, value in attributes.items():
-                                if isinstance(value, str | bool | int | float):
-                                    span.set_attribute(key, value)
-                                else:
-                                    span.set_attribute(key, str(value))
+                    # Add custom attributes if provided
+                    if attributes:
+                        for key, value in attributes.items():
+                            if isinstance(value, str | bool | int | float):
+                                span.set_attribute(key, value)
+                            else:
+                                span.set_attribute(key, str(value))
 
-                        if needs_ctx:
-                            ctx = TraceContext(span)
-                            result = await func(ctx, *args, **kwargs)  # type: ignore[arg-type]
-                            return result  # type: ignore[no-any-return]
-                        result = await func(*args, **kwargs)
+                    if needs_ctx:
+                        ctx = TraceContext(span)
+                        result = await func(ctx, *args, **kwargs)  # type: ignore[arg-type]
                         return result  # type: ignore[no-any-return]
-                    except Exception as e:
-                        span.record_exception(e)
-                        span.set_status(StatusCode.ERROR, str(e))
-                        raise
+                    result = await func(*args, **kwargs)
+                    return result  # type: ignore[no-any-return]
 
             if needs_ctx:
                 _rewrite_signature_without_ctx(async_wrapper, func)
@@ -334,34 +300,29 @@ def trace_db(
                         },
                     ),
                 ):
-                    try:
-                        # Add semantic convention attributes
-                        span.set_attribute("db.system.name", system)
-                        if operation:
-                            span.set_attribute("db.operation.name", operation)
-                        if db_name:
-                            span.set_attribute("db.namespace", db_name)
-                        if collection:
-                            span.set_attribute("db.collection.name", collection)
+                    # Add semantic convention attributes
+                    span.set_attribute("db.system.name", system)
+                    if operation:
+                        span.set_attribute("db.operation.name", operation)
+                    if db_name:
+                        span.set_attribute("db.namespace", db_name)
+                    if collection:
+                        span.set_attribute("db.collection.name", collection)
 
-                        # Add custom attributes if provided
-                        if attributes:
-                            for key, value in attributes.items():
-                                if isinstance(value, str | bool | int | float):
-                                    span.set_attribute(key, value)
-                                else:
-                                    span.set_attribute(key, str(value))
+                    # Add custom attributes if provided
+                    if attributes:
+                        for key, value in attributes.items():
+                            if isinstance(value, str | bool | int | float):
+                                span.set_attribute(key, value)
+                            else:
+                                span.set_attribute(key, str(value))
 
-                        if needs_ctx:
-                            ctx = TraceContext(span)
-                            result = func(ctx, *args, **kwargs)  # type: ignore[arg-type]
-                            return result
-                        result = func(*args, **kwargs)
+                    if needs_ctx:
+                        ctx = TraceContext(span)
+                        result = func(ctx, *args, **kwargs)  # type: ignore[arg-type]
                         return result
-                    except Exception as e:
-                        span.record_exception(e)
-                        span.set_status(StatusCode.ERROR, str(e))
-                        raise
+                    result = func(*args, **kwargs)
+                    return result
 
             if needs_ctx:
                 _rewrite_signature_without_ctx(sync_wrapper, func)
@@ -449,31 +410,26 @@ def trace_http(
                     tracer.start_as_current_span(span_name, kind=SpanKind.CLIENT) as span,
                     measured(record_http_client, {"http.request.method": method}),
                 ):
-                    try:
-                        # Add semantic convention attributes
-                        if method:
-                            span.set_attribute("http.request.method", method)
-                        if url:
-                            span.set_attribute("url.full", redact_url(url))
+                    # Add semantic convention attributes
+                    if method:
+                        span.set_attribute("http.request.method", method)
+                    if url:
+                        span.set_attribute("url.full", redact_url(url))
 
-                        # Add custom attributes if provided
-                        if attributes:
-                            for key, value in attributes.items():
-                                if isinstance(value, str | bool | int | float):
-                                    span.set_attribute(key, value)
-                                else:
-                                    span.set_attribute(key, str(value))
+                    # Add custom attributes if provided
+                    if attributes:
+                        for key, value in attributes.items():
+                            if isinstance(value, str | bool | int | float):
+                                span.set_attribute(key, value)
+                            else:
+                                span.set_attribute(key, str(value))
 
-                        if needs_ctx:
-                            ctx = TraceContext(span)
-                            result = await func(ctx, *args, **kwargs)  # type: ignore[arg-type]
-                            return result  # type: ignore[no-any-return]
-                        result = await func(*args, **kwargs)
+                    if needs_ctx:
+                        ctx = TraceContext(span)
+                        result = await func(ctx, *args, **kwargs)  # type: ignore[arg-type]
                         return result  # type: ignore[no-any-return]
-                    except Exception as e:
-                        span.record_exception(e)
-                        span.set_status(StatusCode.ERROR, str(e))
-                        raise
+                    result = await func(*args, **kwargs)
+                    return result  # type: ignore[no-any-return]
 
             if needs_ctx:
                 _rewrite_signature_without_ctx(async_wrapper, func)
@@ -488,31 +444,26 @@ def trace_http(
                     tracer.start_as_current_span(span_name, kind=SpanKind.CLIENT) as span,
                     measured(record_http_client, {"http.request.method": method}),
                 ):
-                    try:
-                        # Add semantic convention attributes
-                        if method:
-                            span.set_attribute("http.request.method", method)
-                        if url:
-                            span.set_attribute("url.full", redact_url(url))
+                    # Add semantic convention attributes
+                    if method:
+                        span.set_attribute("http.request.method", method)
+                    if url:
+                        span.set_attribute("url.full", redact_url(url))
 
-                        # Add custom attributes if provided
-                        if attributes:
-                            for key, value in attributes.items():
-                                if isinstance(value, str | bool | int | float):
-                                    span.set_attribute(key, value)
-                                else:
-                                    span.set_attribute(key, str(value))
+                    # Add custom attributes if provided
+                    if attributes:
+                        for key, value in attributes.items():
+                            if isinstance(value, str | bool | int | float):
+                                span.set_attribute(key, value)
+                            else:
+                                span.set_attribute(key, str(value))
 
-                        if needs_ctx:
-                            ctx = TraceContext(span)
-                            result = func(ctx, *args, **kwargs)  # type: ignore[arg-type]
-                            return result
-                        result = func(*args, **kwargs)
+                    if needs_ctx:
+                        ctx = TraceContext(span)
+                        result = func(ctx, *args, **kwargs)  # type: ignore[arg-type]
                         return result
-                    except Exception as e:
-                        span.record_exception(e)
-                        span.set_status(StatusCode.ERROR, str(e))
-                        raise
+                    result = func(*args, **kwargs)
+                    return result
 
             if needs_ctx:
                 _rewrite_signature_without_ctx(sync_wrapper, func)
@@ -620,32 +571,27 @@ def trace_messaging(
                         span_name, kind=_messaging_kind(operation)
                     ) as span,
                 ):
-                    try:
-                        # Add semantic convention attributes
-                        span.set_attribute("messaging.system", system)
-                        if operation:
-                            span.set_attribute("messaging.operation", operation)
-                        if destination:
-                            span.set_attribute("messaging.destination.name", destination)
+                    # Add semantic convention attributes
+                    span.set_attribute("messaging.system", system)
+                    if operation:
+                        span.set_attribute("messaging.operation", operation)
+                    if destination:
+                        span.set_attribute("messaging.destination.name", destination)
 
-                        # Add custom attributes if provided
-                        if attributes:
-                            for key, value in attributes.items():
-                                if isinstance(value, str | bool | int | float):
-                                    span.set_attribute(key, value)
-                                else:
-                                    span.set_attribute(key, str(value))
+                    # Add custom attributes if provided
+                    if attributes:
+                        for key, value in attributes.items():
+                            if isinstance(value, str | bool | int | float):
+                                span.set_attribute(key, value)
+                            else:
+                                span.set_attribute(key, str(value))
 
-                        if needs_ctx:
-                            ctx = TraceContext(span)
-                            result = await func(ctx, *args, **kwargs)  # type: ignore[arg-type]
-                            return result  # type: ignore[no-any-return]
-                        result = await func(*args, **kwargs)
+                    if needs_ctx:
+                        ctx = TraceContext(span)
+                        result = await func(ctx, *args, **kwargs)  # type: ignore[arg-type]
                         return result  # type: ignore[no-any-return]
-                    except Exception as e:
-                        span.record_exception(e)
-                        span.set_status(StatusCode.ERROR, str(e))
-                        raise
+                    result = await func(*args, **kwargs)
+                    return result  # type: ignore[no-any-return]
 
             if needs_ctx:
                 _rewrite_signature_without_ctx(async_wrapper, func)
@@ -661,32 +607,27 @@ def trace_messaging(
                         span_name, kind=_messaging_kind(operation)
                     ) as span,
                 ):
-                    try:
-                        # Add semantic convention attributes
-                        span.set_attribute("messaging.system", system)
-                        if operation:
-                            span.set_attribute("messaging.operation", operation)
-                        if destination:
-                            span.set_attribute("messaging.destination.name", destination)
+                    # Add semantic convention attributes
+                    span.set_attribute("messaging.system", system)
+                    if operation:
+                        span.set_attribute("messaging.operation", operation)
+                    if destination:
+                        span.set_attribute("messaging.destination.name", destination)
 
-                        # Add custom attributes if provided
-                        if attributes:
-                            for key, value in attributes.items():
-                                if isinstance(value, str | bool | int | float):
-                                    span.set_attribute(key, value)
-                                else:
-                                    span.set_attribute(key, str(value))
+                    # Add custom attributes if provided
+                    if attributes:
+                        for key, value in attributes.items():
+                            if isinstance(value, str | bool | int | float):
+                                span.set_attribute(key, value)
+                            else:
+                                span.set_attribute(key, str(value))
 
-                        if needs_ctx:
-                            ctx = TraceContext(span)
-                            result = func(ctx, *args, **kwargs)  # type: ignore[arg-type]
-                            return result
-                        result = func(*args, **kwargs)
+                    if needs_ctx:
+                        ctx = TraceContext(span)
+                        result = func(ctx, *args, **kwargs)  # type: ignore[arg-type]
                         return result
-                    except Exception as e:
-                        span.record_exception(e)
-                        span.set_status(StatusCode.ERROR, str(e))
-                        raise
+                    result = func(*args, **kwargs)
+                    return result
 
             if needs_ctx:
                 _rewrite_signature_without_ctx(sync_wrapper, func)

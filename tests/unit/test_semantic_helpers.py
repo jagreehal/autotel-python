@@ -42,7 +42,9 @@ def test_trace_llm_basic(setup_tracing: Any) -> None:
     attrs = spans[0].attributes
     assert attrs["gen_ai.request.model"] == "gpt-4-turbo"
     assert attrs["gen_ai.operation.name"] == "chat"
-    assert attrs["gen_ai.system"] == "openai"
+    assert attrs["gen_ai.provider.name"] == "openai"
+    assert "gen_ai.system" not in attrs
+    assert spans[0].name == "chat gpt-4-turbo"
 
 
 def test_trace_llm_with_ctx(setup_tracing: Any) -> None:
@@ -65,7 +67,7 @@ def test_trace_llm_with_ctx(setup_tracing: Any) -> None:
     attrs = spans[0].attributes
     assert attrs["gen_ai.request.model"] == "claude-3-opus"
     assert attrs["gen_ai.operation.name"] == "chat"
-    assert attrs["gen_ai.system"] == "anthropic"
+    assert attrs["gen_ai.provider.name"] == "anthropic"
     assert attrs["gen_ai.usage.input_tokens"] == 100
     assert attrs["gen_ai.usage.output_tokens"] == 250
 
@@ -89,7 +91,8 @@ async def test_trace_llm_async(setup_tracing: Any) -> None:
 
     attrs = spans[0].attributes
     assert attrs["gen_ai.request.model"] == "gpt-4-turbo"
-    assert attrs["gen_ai.operation.name"] == "embedding"
+    assert attrs["gen_ai.operation.name"] == "embeddings"
+    assert spans[0].name == "embeddings gpt-4-turbo"
     assert attrs["gen_ai.response.dimensions"] == 1536
 
 
@@ -132,8 +135,8 @@ def test_trace_llm_without_system(setup_tracing: Any) -> None:
 
     attrs = spans[0].attributes
     assert attrs["gen_ai.request.model"] == "custom-model"
-    assert attrs["gen_ai.operation.name"] == "completion"
-    assert "gen_ai.system" not in attrs  # Should not be set
+    assert attrs["gen_ai.operation.name"] == "text_completion"
+    assert "gen_ai.provider.name" not in attrs
 
 
 def test_trace_llm_custom_name(setup_tracing: Any) -> None:

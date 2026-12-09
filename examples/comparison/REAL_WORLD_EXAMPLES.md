@@ -5,12 +5,10 @@ This document shows exactly how autotel eliminates the boilerplate from two real
 ## 📁 Source Examples
 
 1. **MCP Context Propagation** (`otel_utils.py`)
-   - Source: `langfuse-examples/applications/mcp-tracing/src/utils/otel_utils.py`
    - 135 lines of manual context propagation code
    - Custom decorators, extractors, injectors, wrapper classes
 
 2. **Flask + Langfuse Instrumentation** (`app.py`)
-   - Source: `langfuse-observability-demo/app/app.py`
    - 432 lines total, ~150 lines of setup + ~100 lines of manual instrumentation
    - Manual span creation, attribute setting, metric recording everywhere
 

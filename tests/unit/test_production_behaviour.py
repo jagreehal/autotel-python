@@ -278,14 +278,30 @@ def test_gen_ai_metrics_and_evaluation() -> None:
 
     ai.record_success("chat", "openai", "gpt", 120, 40, duration=1.5)
     ai.record_failure("chat", "openai", "gpt", duration=0.1, error_type="timeout")
+    ai.record_success("embeddings", "openai", "embed", 30, 0, duration=0.2)
     with trace.get_tracer("t").start_as_current_span("judge") as span:
-        record_evaluation(TraceContext(span), "relevance", 0.9, "pass")
+        record_evaluation(TraceContext(span), "relevance", 0.9, "pass", explanation="on topic")
 
     points = metric_points(reader)
-    assert sum(p.value for p in points["gen_ai.client.operation.count"]) == 2
-    types = {p.attributes["gen_ai.token.type"]: p.sum for p in points["gen_ai.client.token.usage"]}
-    assert types == {"input": 120, "output": 40}
-    assert exporter.get_finished_spans()[0].attributes["gen_ai.evaluation.score.value"] == 0.9
+    assert {p.attributes.get("error.type") for p in points["gen_ai.client.inference.duration"]} == {
+        None,
+        "timeout",
+    }
+    assert sum(p.sum for p in points["gen_ai.client.inference.operation.input_tokens"]) == 120
+    assert sum(p.sum for p in points["gen_ai.client.inference.operation.output_tokens"]) == 40
+    (usage,) = points["gen_ai.client.inference.usage.input_tokens"]
+    assert (usage.value, usage.attributes["gen_ai.token.modality"]) == (120, "unknown")
+    assert [p.sum for p in points["gen_ai.client.embeddings.operation.input_tokens"]] == [30]
+    assert "gen_ai.client.token.usage" not in points
+    assert "gen_ai.client.operation.duration" not in points
+    (event,) = exporter.get_finished_spans()[0].events
+    assert event.name == "gen_ai.evaluation.result"
+    assert dict(event.attributes or {}) == {
+        "gen_ai.evaluation.name": "relevance",
+        "gen_ai.evaluation.score.value": 0.9,
+        "gen_ai.evaluation.score.label": "pass",
+        "gen_ai.evaluation.explanation": "on topic",
+    }
 
 
 def test_runtime_metrics() -> None:

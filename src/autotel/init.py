@@ -171,13 +171,11 @@ def _instrument_pydantic_ai(settings: bool | Mapping[str, Any] = True) -> None:
             "Install with: pip install 'autotel[pydantic-ai]'"
         ) from exc
 
-    Agent = pydantic_ai_module.Agent
-    if isinstance(settings, Mapping):
-        from pydantic_ai.models.instrumented import InstrumentationSettings
+    from pydantic_ai.models.instrumented import InstrumentationSettings
 
-        Agent.instrument_all(InstrumentationSettings(**settings))
-    else:
-        Agent.instrument_all()
+    # Format 6 sends tool results with role "tool", as the GenAI conventions do.
+    options = {"version": 6, **(settings if isinstance(settings, Mapping) else {})}
+    pydantic_ai_module.Agent.instrument_all(InstrumentationSettings(**options))
 
 
 def _wrap_span_processor(

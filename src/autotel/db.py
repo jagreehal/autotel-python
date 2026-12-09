@@ -8,7 +8,7 @@ from contextlib import contextmanager
 from typing import Any
 
 from opentelemetry import trace
-from opentelemetry.trace import SpanKind, StatusCode
+from opentelemetry.trace import SpanKind
 
 from .context import TraceContext
 from .instruments import measured, record_db_operation
@@ -111,8 +111,6 @@ def _db_span(
             yield finish
         except Exception as e:
             span.set_attribute("error.type", type(e).__qualname__)
-            span.record_exception(e)
-            span.set_status(StatusCode.ERROR, str(e))
             raise
 
 

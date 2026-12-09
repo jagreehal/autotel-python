@@ -48,9 +48,7 @@ class TraceContext:
         """
         self._span.set_attributes(dict(attributes))
 
-    def add_event(
-        self, name: str, attributes: dict[str, str | int | float | bool] | None = None
-    ) -> None:
+    def add_event(self, name: str, attributes: Mapping[str, AttributeValue] | None = None) -> None:
         """Add a span event."""
         self._span.add_event(name, attributes or {})
 

@@ -1,7 +1,6 @@
 """
 BEFORE autotel: Manual OpenTelemetry instrumentation
 This is what developers have to write WITHOUT autotel.
-Based on real-world examples from langfuse-observability-demo.
 """
 
 import contextlib

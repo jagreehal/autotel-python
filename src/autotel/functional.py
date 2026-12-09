@@ -9,7 +9,6 @@ from typing import Any, ParamSpec, TypeVar
 
 from opentelemetry import context
 from opentelemetry import trace as otel_trace
-from opentelemetry.trace import StatusCode
 
 from .context import TraceContext
 from .operation_context import run_in_operation_context
@@ -192,40 +191,33 @@ def _wrap_factory(
             run_in_operation_context(span_name),
             tracer.start_as_current_span(span_name) as otel_span,
         ):
-            try:
-                # Create TraceContext
-                ctx = TraceContext(otel_span)
+            # Create TraceContext
+            ctx = TraceContext(otel_span)
 
-                # Call the factory function with TraceContext
-                # Note: Pattern detection already happened using inspect.signature()
-                # (no execution), so we know this is a factory pattern.
-                # We only call it here to get the returned function, not for detection.
-                factory_result = fn(ctx, *args, **kwargs) if needs_ctx else fn(*args, **kwargs)
+            # Call the factory function with TraceContext
+            # Note: Pattern detection already happened using inspect.signature()
+            # (no execution), so we know this is a factory pattern.
+            # We only call it here to get the returned function, not for detection.
+            factory_result = fn(ctx, *args, **kwargs) if needs_ctx else fn(*args, **kwargs)
 
-                # Check if result is actually a function (runtime validation)
-                if not callable(factory_result):
-                    raise TypeError(
-                        f"Factory function expected to return a callable, "
-                        f"got {type(factory_result).__name__}"
-                    )
+            # Check if result is actually a function (runtime validation)
+            if not callable(factory_result):
+                raise TypeError(
+                    f"Factory function expected to return a callable, "
+                    f"got {type(factory_result).__name__}"
+                )
 
-                # Call the returned function
-                result = factory_result()
+            # Call the returned function
+            result = factory_result()
 
-                # Handle errors
-                if isinstance(result, tuple) and len(result) > 0:
-                    # Check if last element is an error
-                    last = result[-1]
-                    if isinstance(last, Exception):
-                        otel_span.record_exception(last)
-                        otel_span.set_status(StatusCode.ERROR, str(last))
-                        raise last
+            # Handle errors
+            if isinstance(result, tuple) and len(result) > 0:
+                # Check if last element is an error
+                last = result[-1]
+                if isinstance(last, Exception):
+                    raise last
 
-                return result
-            except Exception as e:
-                otel_span.record_exception(e)
-                otel_span.set_status(StatusCode.ERROR, str(e))
-                raise
+            return result
 
     # Create async wrapper if factory function is async
     if inspect.iscoroutinefunction(fn):
@@ -236,37 +228,30 @@ def _wrap_factory(
                 run_in_operation_context(span_name),
                 tracer.start_as_current_span(span_name) as otel_span,
             ):
-                try:
-                    ctx = TraceContext(otel_span)
-                    if needs_ctx:
-                        factory_result = await fn(ctx, *args, **kwargs)
-                    else:
-                        factory_result = await fn(*args, **kwargs)
+                ctx = TraceContext(otel_span)
+                if needs_ctx:
+                    factory_result = await fn(ctx, *args, **kwargs)
+                else:
+                    factory_result = await fn(*args, **kwargs)
 
-                    if not callable(factory_result):
-                        raise TypeError(
-                            f"Factory function expected to return a callable, "
-                            f"got {type(factory_result).__name__}"
-                        )
+                if not callable(factory_result):
+                    raise TypeError(
+                        f"Factory function expected to return a callable, "
+                        f"got {type(factory_result).__name__}"
+                    )
 
-                    # Call the returned function (could be sync or async)
-                    if inspect.iscoroutinefunction(factory_result):
-                        result = await factory_result()
-                    else:
-                        result = factory_result()
+                # Call the returned function (could be sync or async)
+                if inspect.iscoroutinefunction(factory_result):
+                    result = await factory_result()
+                else:
+                    result = factory_result()
 
-                    if isinstance(result, tuple) and len(result) > 0:
-                        last = result[-1]
-                        if isinstance(last, Exception):
-                            otel_span.record_exception(last)
-                            otel_span.set_status(StatusCode.ERROR, str(last))
-                            raise last
+                if isinstance(result, tuple) and len(result) > 0:
+                    last = result[-1]
+                    if isinstance(last, Exception):
+                        raise last
 
-                    return result
-                except Exception as e:
-                    otel_span.record_exception(e)
-                    otel_span.set_status(StatusCode.ERROR, str(e))
-                    raise
+                return result
 
         return async_wrapper
 
@@ -288,26 +273,19 @@ def _execute_immediately(
                 run_in_operation_context(span_name),
                 tracer.start_as_current_span(span_name) as otel_span,
             ):
-                try:
-                    if needs_ctx:
-                        ctx = TraceContext(otel_span)
-                        result = await fn(ctx)
-                    else:
-                        result = await fn()
+                if needs_ctx:
+                    ctx = TraceContext(otel_span)
+                    result = await fn(ctx)
+                else:
+                    result = await fn()
 
-                    # Handle errors
-                    if isinstance(result, tuple) and len(result) > 0:
-                        last = result[-1]
-                        if isinstance(last, Exception):
-                            otel_span.record_exception(last)
-                            otel_span.set_status(StatusCode.ERROR, str(last))
-                            raise last
+                # Handle errors
+                if isinstance(result, tuple) and len(result) > 0:
+                    last = result[-1]
+                    if isinstance(last, Exception):
+                        raise last
 
-                    return result
-                except Exception as e:
-                    otel_span.record_exception(e)
-                    otel_span.set_status(StatusCode.ERROR, str(e))
-                    raise
+                return result
 
         # Return a coroutine that needs to be awaited
         return async_executor()
@@ -318,26 +296,19 @@ def _execute_immediately(
         run_in_operation_context(span_name),
         tracer.start_as_current_span(span_name) as otel_span,
     ):
-        try:
-            if needs_ctx:
-                ctx = TraceContext(otel_span)
-                result = fn(ctx)
-            else:
-                result = fn()
+        if needs_ctx:
+            ctx = TraceContext(otel_span)
+            result = fn(ctx)
+        else:
+            result = fn()
 
-            # Handle errors
-            if isinstance(result, tuple) and len(result) > 0:
-                last = result[-1]
-                if isinstance(last, Exception):
-                    otel_span.record_exception(last)
-                    otel_span.set_status(StatusCode.ERROR, str(last))
-                    raise last
+        # Handle errors
+        if isinstance(result, tuple) and len(result) > 0:
+            last = result[-1]
+            if isinstance(last, Exception):
+                raise last
 
-            return result
-        except Exception as e:
-            otel_span.record_exception(e)
-            otel_span.set_status(StatusCode.ERROR, str(e))
-            raise
+        return result
 
 
 @contextmanager

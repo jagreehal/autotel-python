@@ -2,8 +2,8 @@
 name: autotel-python
 description: >
   Instruments Python services with the autotel package: init, trace spans, FastAPI,
-  Flask, Django and gRPC integrations, database and GenAI helpers, wide events, tail
-  sampling and PII redaction. Use when adding OpenTelemetry to a Python service, calling
+  Flask, Django and gRPC integrations, database, GenAI and MCP telemetry, wide events,
+  tail sampling and PII redaction. Use when adding OpenTelemetry to a Python service, calling
   autotel.init, choosing between autotel APIs, or testing emitted spans.
 ---
 
@@ -57,13 +57,18 @@ init(
 | Log files | `init(log_file=LogFile("logs"))` or `AUTOTEL_LOG_FILE_DIR` |
 | JSON logs with `trace_id` | `init(json_logs=True)` |
 | Business events | `init(subscribers=[...])`, then `track("name", {...})` |
-| GenAI spans and metrics | `@trace_llm`, `invoke_agent`, `execute_tool`, `GenAiMetrics` |
+| LLM calls | `@trace_llm(model="gpt-4o", provider="openai")`. Set `gen_ai.usage.input_tokens` and `gen_ai.usage.output_tokens` on `ctx` |
+| Agent runs and tool calls | `with invoke_agent(agent_name="support", model="gpt-4o"):`, `with execute_tool("lookup", tool_type="function"):` |
+| GenAI metrics and evaluations | `GenAiMetrics().record_success(...)`, `record_evaluation(ctx, "relevance", 0.9, "pass")` |
+| MCP clients and servers | `init(instrumentation=["mcp"])` traces both sides and links them |
+| GenAI and MCP attribute names | Constants in `autotel.semconv_genai` |
 | SLOs | `SloTracker("checkout", 0.999, 3600)` |
 | Runtime metrics | `register_runtime_metrics()` after `init` |
 | Assert on spans in tests | `TraceCollector("name")` from `autotel.testing` |
 
 ## Mistakes to avoid
 
+- Tool arguments and results can hold personal data. `execute_tool(arguments=...)` and `McpInstrumentationConfig(capture_args=True, capture_results=True)` opt in to recording them.
 - Don't put IDs in span names. Keep them in attributes, because names are a cardinality limit.
 - Don't add `autotelMiddleware` and `opentelemetry-instrumentation-fastapi` together.
 - Calling `init()` on FastAPI without the middleware? Pass `FastAPI(telemetry={"auto_configure": False})`, or releases that enable it, like 0.142, export a second, unredacted copy.

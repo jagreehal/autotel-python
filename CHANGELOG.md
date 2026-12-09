@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+GenAI and MCP telemetry follows the OTel GenAI semantic conventions.
+
+### Added
+- `instrumentation=["mcp"]` traces `mcp` SDK 2.x requests and notifications on clients and servers, with operation and session duration metrics.
+- `invoke_agent()` and `execute_tool()` record duration metrics and `error.type`, and accept agent, conversation and tool details. `gen_ai.agent.invocation.root` marks the outermost agent run.
+- `GenAiMetrics` records the inference and embeddings metrics from the conventions.
+- `trace_llm(provider=...)` sets `gen_ai.provider.name`.
+- `autotel.semconv_genai` holds the GenAI and MCP names, metric units and bucket boundaries.
+
+### Changed
+- Spans are named `tools/call {tool}` for MCP, `{operation} {model}` for `trace_llm`, `invoke_agent {agent}` and `execute_tool {tool}`. Update dashboards and queries that filter on the earlier names.
+- `gen_ai.provider.name` replaces `gen_ai.system`, and `gen_ai.agent.name` replaces `agent.name`. MCP spans use `mcp.method.name`, `gen_ai.tool.name`, `gen_ai.prompt.name` and `mcp.resource.uri` in place of `mcp.client.*`, `mcp.type` and `mcp.{kind}.*`.
+- `gen_ai.client.inference.*` metrics replace `gen_ai.client.token.usage` and `gen_ai.client.operation.count`.
+- MCP tool arguments are opt-in with `McpInstrumentationConfig(capture_args=True)`, and the `gen_ai.tool.call` event with `execute_tool(record_event=True)`.
+- `record_evaluation()` records a `gen_ai.evaluation.result` event, and `record_response_received()` records `finish_reasons` as a string array.
+- `init(pydantic_ai=True)` uses Pydantic AI's instrumentation format 6. Pass `{"version": 5}` for the earlier format.
+- `provider=` replaces `system=` on `trace_llm`, which still accepts both. `invoke_agent(system=...)` is deprecated; set the provider on the LLM span.
+- Dependency floors: `opentelemetry-*` 1.45.3 (SDK 1.45.x), `pydantic` 2.14.4, and `ollama` 0.6.5 for `autotel[pydantic-ai]`.
+
+### Fixed
+- A failing call records its exception once on the span, across `@trace`, the semantic helpers, `instrument_database`, `http_instrumented`, messaging, callbacks, workflows and sagas.
+
 ## [0.10.0] - 2026-11-15
 
 ### Added

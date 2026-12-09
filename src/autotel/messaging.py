@@ -32,7 +32,7 @@ from typing import Any, Literal, ParamSpec, TypeVar
 from opentelemetry import context as otel_context
 from opentelemetry import trace as otel_trace
 from opentelemetry.propagate import extract, inject
-from opentelemetry.trace import Link, Span, SpanContext, SpanKind, StatusCode
+from opentelemetry.trace import Link, Span, SpanContext, SpanKind
 
 from .context import TraceContext
 from .decorators import CTX_PARAM_NAMES, _rewrite_signature_without_ctx
@@ -838,16 +838,11 @@ def trace_consumer(
                         span_name, kind=SpanKind.CONSUMER, links=links
                     ) as span,
                 ):
-                    try:
-                        _setup(span)
-                        if needs_ctx:
-                            ctx = ConsumerContext(span, producer_links=links)
-                            return await func(ctx, *args, **kwargs)  # type: ignore[arg-type, no-any-return]
-                        return await func(*args, **kwargs)  # type: ignore[no-any-return]
-                    except Exception as e:
-                        span.record_exception(e)
-                        span.set_status(StatusCode.ERROR, str(e))
-                        raise
+                    _setup(span)
+                    if needs_ctx:
+                        ctx = ConsumerContext(span, producer_links=links)
+                        return await func(ctx, *args, **kwargs)  # type: ignore[arg-type, no-any-return]
+                    return await func(*args, **kwargs)  # type: ignore[no-any-return]
 
             if needs_ctx:
                 _rewrite_signature_without_ctx(async_wrapper, func)
@@ -864,16 +859,11 @@ def trace_consumer(
                         span_name, kind=SpanKind.CONSUMER, links=links
                     ) as span,
                 ):
-                    try:
-                        _setup(span)
-                        if needs_ctx:
-                            ctx = ConsumerContext(span, producer_links=links)
-                            return func(ctx, *args, **kwargs)  # type: ignore[arg-type]
-                        return func(*args, **kwargs)
-                    except Exception as e:
-                        span.record_exception(e)
-                        span.set_status(StatusCode.ERROR, str(e))
-                        raise
+                    _setup(span)
+                    if needs_ctx:
+                        ctx = ConsumerContext(span, producer_links=links)
+                        return func(ctx, *args, **kwargs)  # type: ignore[arg-type]
+                    return func(*args, **kwargs)
 
             if needs_ctx:
                 _rewrite_signature_without_ctx(sync_wrapper, func)
@@ -953,16 +943,11 @@ def trace_producer(
                     run_in_operation_context(span_name),
                     tracer.start_as_current_span(span_name, kind=SpanKind.PRODUCER) as span,
                 ):
-                    try:
-                        _setup(span)
-                        if needs_ctx:
-                            ctx = _make_ctx(span)
-                            return await func(ctx, *args, **kwargs)  # type: ignore[arg-type, no-any-return]
-                        return await func(*args, **kwargs)  # type: ignore[no-any-return]
-                    except Exception as e:
-                        span.record_exception(e)
-                        span.set_status(StatusCode.ERROR, str(e))
-                        raise
+                    _setup(span)
+                    if needs_ctx:
+                        ctx = _make_ctx(span)
+                        return await func(ctx, *args, **kwargs)  # type: ignore[arg-type, no-any-return]
+                    return await func(*args, **kwargs)  # type: ignore[no-any-return]
 
             if needs_ctx:
                 _rewrite_signature_without_ctx(async_wrapper, func)
@@ -976,16 +961,11 @@ def trace_producer(
                     run_in_operation_context(span_name),
                     tracer.start_as_current_span(span_name, kind=SpanKind.PRODUCER) as span,
                 ):
-                    try:
-                        _setup(span)
-                        if needs_ctx:
-                            ctx = _make_ctx(span)
-                            return func(ctx, *args, **kwargs)  # type: ignore[arg-type]
-                        return func(*args, **kwargs)
-                    except Exception as e:
-                        span.record_exception(e)
-                        span.set_status(StatusCode.ERROR, str(e))
-                        raise
+                    _setup(span)
+                    if needs_ctx:
+                        ctx = _make_ctx(span)
+                        return func(ctx, *args, **kwargs)  # type: ignore[arg-type]
+                    return func(*args, **kwargs)
 
             if needs_ctx:
                 _rewrite_signature_without_ctx(sync_wrapper, func)
@@ -1304,16 +1284,11 @@ def trace_batch_consumer(
                         span_name, kind=SpanKind.CONSUMER, links=links
                     ) as span,
                 ):
-                    try:
-                        _setup(span, len(links))
-                        if needs_ctx:
-                            ctx = TraceContext(span)
-                            return await func(ctx, *args, **kwargs)  # type: ignore[arg-type, no-any-return]
-                        return await func(*args, **kwargs)  # type: ignore[no-any-return]
-                    except Exception as e:
-                        span.record_exception(e)
-                        span.set_status(StatusCode.ERROR, str(e))
-                        raise
+                    _setup(span, len(links))
+                    if needs_ctx:
+                        ctx = TraceContext(span)
+                        return await func(ctx, *args, **kwargs)  # type: ignore[arg-type, no-any-return]
+                    return await func(*args, **kwargs)  # type: ignore[no-any-return]
 
             if needs_ctx:
                 _rewrite_signature_without_ctx(async_wrapper, func)
@@ -1330,16 +1305,11 @@ def trace_batch_consumer(
                         span_name, kind=SpanKind.CONSUMER, links=links
                     ) as span,
                 ):
-                    try:
-                        _setup(span, len(links))
-                        if needs_ctx:
-                            ctx = TraceContext(span)
-                            return func(ctx, *args, **kwargs)  # type: ignore[arg-type]
-                        return func(*args, **kwargs)
-                    except Exception as e:
-                        span.record_exception(e)
-                        span.set_status(StatusCode.ERROR, str(e))
-                        raise
+                    _setup(span, len(links))
+                    if needs_ctx:
+                        ctx = TraceContext(span)
+                        return func(ctx, *args, **kwargs)  # type: ignore[arg-type]
+                    return func(*args, **kwargs)
 
             if needs_ctx:
                 _rewrite_signature_without_ctx(sync_wrapper, func)

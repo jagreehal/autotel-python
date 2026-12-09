@@ -42,7 +42,13 @@ def fake_agents_module() -> Generator[None, None, None]:
     # Install fake module under all names we patch
     sys.modules["agents.mcp"] = module
     sys.modules["mcp"] = module  # ensure baseline name exists
+    import autotel.mcp as autotel_mcp
+
+    # Start unpatched, whichever tests ran first.
+    saved = (autotel_mcp._MCP_PATCHED, autotel_mcp._SDK_INSTALLED)  # noqa: SLF001
+    autotel_mcp._MCP_PATCHED = autotel_mcp._SDK_INSTALLED = False  # noqa: SLF001
     yield
+    autotel_mcp._MCP_PATCHED, autotel_mcp._SDK_INSTALLED = saved  # noqa: SLF001
     for key in ("agents.mcp", "mcp"):
         sys.modules.pop(key, None)
 
@@ -76,8 +82,8 @@ async def test_auto_patch_instruments_fake_fastmcp(exporter: InMemorySpanExporte
     assert result["trace_id"] == parent_trace_id
 
     spans = exporter.get_finished_spans()
-    server_span = next(span for span in spans if span.name.startswith("mcp.server.tool"))
+    server_span = next(span for span in spans if span.name == "tools/call echo")
 
     assert server_span.attributes is not None
-    assert server_span.attributes.get("mcp.tool.name") == "echo"
+    assert server_span.attributes.get("gen_ai.tool.name") == "echo"
     assert server_span.context.trace_id == parent.get_span_context().trace_id
