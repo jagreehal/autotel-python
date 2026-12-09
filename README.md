@@ -1,6 +1,6 @@
 # autotel
 
-Write One, Observe Everywhere: OpenTelemetry for Python.
+Write Once, Observe Everywhere: OpenTelemetry for Python.
 
 - One-line initialization with `init()` and `@trace` decorator
 - OTLP-first design with subscribers for PostHog, Slack, Webhook, and custom destinations
