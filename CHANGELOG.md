@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-27
+
 ### Added
 - `init(llm_usage=True)` totals the tokens and cost of LLM calls on the spans around them, as `gen_ai.aggregated_usage.*`.
 - `init(llm_usage="events")` also sends each model call to your `subscribers` as a `gen_ai.usage` event.
