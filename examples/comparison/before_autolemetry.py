@@ -13,8 +13,7 @@ from flask import Flask, jsonify, request
 # ==================== BOILERPLATE START ====================
 # 40+ lines of imports just for observability!
 from opentelemetry import metrics, trace
-from opentelemetry._logs import set_logger_provider
-from opentelemetry.exporter.otlp.proto.http._log_exporter import (
+from opentelemetry.exporter.otlp.proto.http.log_exporter import (
     OTLPLogExporter as OTLPHTTPLogExporter,
 )
 from opentelemetry.exporter.otlp.proto.http.metric_exporter import (
@@ -24,8 +23,10 @@ from opentelemetry.exporter.otlp.proto.http.trace_exporter import (
     OTLPSpanExporter as OTLPHTTPSpanExporter,
 )
 from opentelemetry.instrumentation.flask import FlaskInstrumentor
-from opentelemetry.sdk._logs import LoggerProvider, LoggingHandler
-from opentelemetry.sdk._logs.export import BatchLogRecordProcessor
+from opentelemetry.instrumentation.logging.handler import LoggingHandler
+from opentelemetry.logs import set_logger_provider
+from opentelemetry.sdk.logs import LoggerProvider
+from opentelemetry.sdk.logs.export import BatchLogRecordProcessor
 from opentelemetry.sdk.metrics import MeterProvider
 from opentelemetry.sdk.metrics.export import PeriodicExportingMetricReader
 from opentelemetry.sdk.resources import Resource

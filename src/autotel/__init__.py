@@ -40,6 +40,7 @@ from .gen_ai_cost import (
     TokenUsage,
     estimate_llm_cost,
     record_llm_cost,
+    register_model_pricing,
 )
 from .gen_ai_events import (
     record_gen_ai_retry,
@@ -273,6 +274,7 @@ __all__ = [
     "TokenUsage",
     "estimate_llm_cost",
     "record_llm_cost",
+    "register_model_pricing",
     "record_prompt_sent",
     "record_response_received",
     "record_gen_ai_retry",

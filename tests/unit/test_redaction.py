@@ -6,11 +6,6 @@ from typing import Any
 
 import pytest
 from opentelemetry import trace
-from opentelemetry.sdk._logs import LoggerProvider, ReadableLogRecord
-from opentelemetry.sdk._logs.export import (
-    InMemoryLogRecordExporter,
-    SimpleLogRecordProcessor,
-)
 from opentelemetry.sdk.trace import SpanLimits, TracerProvider
 
 from autotel import (
@@ -20,6 +15,12 @@ from autotel import (
     SimpleSpanProcessor,
     init,
     track,
+)
+from autotel._otel_logs import (
+    InMemoryLogRecordExporter,
+    LoggerProvider,
+    ReadableLogRecord,
+    SimpleLogRecordProcessor,
 )
 from autotel.events import Event
 from autotel.redaction import pii_key, redact_query, redact_url, scrub_text, set_redact_pii

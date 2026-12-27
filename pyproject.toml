@@ -29,10 +29,12 @@ classifiers = [
     "Typing :: Typed",
 ]
 dependencies = [
-    "opentelemetry-api>=1.45.3",
-    # autotel.logging uses LoggingHandler, which the SDK ships up to 1.45.
-    "opentelemetry-sdk>=1.45.3,<1.46",
-    "opentelemetry-exporter-otlp>=1.45.3",
+    # init() replaces global providers through SDK internals, which minor releases move,
+    # so each new minor is tested before the ceiling goes up.
+    "opentelemetry-api>=1.45.3,<1.47",
+    "opentelemetry-sdk>=1.45.3,<1.47",
+    "opentelemetry-exporter-otlp>=1.45.3,<1.47",
+    "opentelemetry-instrumentation-logging>=0.66b3,<0.68b0",
     "pydantic>=2.14.4",
     "typing-extensions>=4.16.0",
 ]
@@ -52,8 +54,8 @@ dev = [
     "pytest>=9.2.0",
     "pytest-asyncio>=1.5.0",
     "pytest-cov>=7.1.0",
-    "ruff>=0.17.6",
-    "mypy>=2.4.1",
+    "ruff>=0.17.8",
+    "mypy>=2.5.0",
     "fastapi>=0.141.1",
     "flask>=3.1.0",
     "django>=5.2",
@@ -94,8 +96,8 @@ all = [
 # The others keep the lock on the current release for each Python.
 constraint-dependencies = [
     "dnspython>=2.9.0; python_version >= '3.11'",
-    "pydantic-ai>=2.80.0; python_version >= '3.11'",
-    "fastapi>=0.166.0; python_version >= '3.11'",
+    "pydantic-ai>=2.84.0; python_version >= '3.11'",
+    "fastapi>=0.168.5; python_version >= '3.11'",
     "django>=6.1.4; python_version >= '3.12'",
 ]
 

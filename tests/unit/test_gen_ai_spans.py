@@ -4,7 +4,7 @@ import pytest
 from opentelemetry.sdk.metrics.export import InMemoryMetricReader
 from opentelemetry.trace import SpanKind, StatusCode
 
-from autotel import execute_tool, init, invoke_agent
+from autotel import GenAiMetrics, execute_tool, init, invoke_agent, trace_llm
 from autotel.exporters import InMemorySpanExporter
 from autotel.processors import SimpleSpanProcessor
 
@@ -108,3 +108,34 @@ def test_a_failed_tool_records_error_type_on_span_and_metric() -> None:
     assert _points(reader, "gen_ai.execute_tool.duration") == [
         {"gen_ai.tool.name": "refund_lookup", "error.type": "TimeoutError"}
     ]
+
+
+def test_calls_carry_the_innermost_agents_name_and_an_unnamed_agent_clears_it() -> None:
+    exporter, reader = _setup()
+
+    @trace_llm("gpt-4o", name="call")
+    def call() -> None:
+        GenAiMetrics().record_success("chat", "openai", "gpt-4o", 1, 1, duration=0.1)
+
+    with invoke_agent(agent_name="planner"):
+        call()
+        with execute_tool("lookup"):
+            pass
+        with invoke_agent():
+            call()
+
+    spans = [
+        (s.name, (s.attributes or {}).get("gen_ai.agent.name"))
+        for s in exporter.get_finished_spans()
+    ]
+    assert spans == [
+        ("call", "planner"),
+        ("execute_tool lookup", "planner"),
+        ("call", None),
+        ("invoke_agent", None),
+        ("invoke_agent planner", "planner"),
+    ]
+    names = [
+        p.get("gen_ai.agent.name") for p in _points(reader, "gen_ai.client.inference.duration")
+    ]
+    assert sorted(names, key=str) == [None, "planner"]

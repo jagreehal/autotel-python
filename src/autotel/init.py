@@ -7,27 +7,30 @@ from dataclasses import dataclass
 from importlib import import_module
 from typing import Any, Literal
 
-from opentelemetry import _logs as otel_logs
 from opentelemetry import metrics as otel_metrics
 from opentelemetry import trace
-from opentelemetry.exporter.otlp.proto.http._log_exporter import (
-    OTLPLogExporter as HTTPLogExporter,
-)
 from opentelemetry.exporter.otlp.proto.http.metric_exporter import (
     OTLPMetricExporter as HTTPMetricExporter,
 )
 from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter as HTTPExporter
-from opentelemetry.sdk._logs import LoggerProvider, LogRecordProcessor
-from opentelemetry.sdk._logs.export import BatchLogRecordProcessor
 from opentelemetry.sdk.metrics import MeterProvider
 from opentelemetry.sdk.metrics.export import MetricReader, PeriodicExportingMetricReader
 from opentelemetry.sdk.resources import SERVICE_NAME, SERVICE_VERSION, Resource
-from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.sdk.trace import SynchronousMultiSpanProcessor, TracerProvider
 from opentelemetry.sdk.trace.export import (
     BatchSpanProcessor,
     SpanExporter,
     SpanProcessor,
 )
+
+from ._otel_logs import (
+    BatchLogRecordProcessor,
+    LoggerProvider,
+    LogRecordProcessor,
+    with_shutdown_timeout,
+)
+from ._otel_logs import OTLPLogExporter as HTTPLogExporter
+from ._otel_logs import logs_api as otel_logs
 
 # gRPC exporter is optional
 try:
@@ -44,13 +47,7 @@ try:
 except ImportError:
     GRPCMetricExporter = None  # type: ignore[assignment, misc]
 
-try:
-    from opentelemetry.exporter.otlp.proto.grpc._log_exporter import (
-        OTLPLogExporter as GRPCLogExporter,
-    )
-except ImportError:
-    GRPCLogExporter = None  # type: ignore[assignment, misc]
-
+from ._otel_logs import GRPCLogExporter
 from .env_config import (
     parse_otlp_headers,
     parse_resource_attributes,
@@ -200,6 +197,52 @@ def _wrap_span_processor(
     return wrapped
 
 
+def _add_span_processors(
+    provider: TracerProvider,
+    processors: list[SpanProcessor],
+    *,
+    llm_usage: bool | Literal["events"],
+    baggage: bool | str | None,
+) -> None:
+    """Register the pipeline, behind the usage totals when they are on."""
+    if llm_usage:
+        from .gen_ai_usage import LlmUsageProcessor, UsageEvents
+
+        pipeline = SynchronousMultiSpanProcessor()  # type: ignore[no-untyped-call]
+        for processor in processors:
+            pipeline.add_span_processor(processor)
+        events = UsageEvents(_baggage_prefix(baggage)) if llm_usage == "events" else None
+        processors = [LlmUsageProcessor(pipeline, events)]
+    for processor in processors:
+        provider.add_span_processor(processor)
+
+
+def _add_log_processors(
+    provider: LoggerProvider,
+    processors: list[LogRecordProcessor],
+    *,
+    baggage: bool | str | None,
+    redact_pii: bool,
+) -> None:
+    """Register the pipeline. Enrichment comes first, so redaction sees what it added."""
+    prefix = _baggage_prefix(baggage)
+    if prefix is not None:
+        from .baggage_span_processor import BaggageLogProcessor
+
+        provider.add_log_record_processor(BaggageLogProcessor(prefix))
+    if redact_pii:
+        provider.add_log_record_processor(RedactPiiLogProcessor())
+    for processor in processors:
+        provider.add_log_record_processor(with_shutdown_timeout(processor))
+
+
+def _baggage_prefix(baggage: bool | str | None) -> str | None:
+    """``True`` means ``baggage.``, a string is its own prefix, ``""`` is bare keys. None is off."""
+    if isinstance(baggage, str):
+        return f"{baggage}." if baggage else ""
+    return "baggage." if baggage else None
+
+
 def init(
     # NOTE: This function MUST remain synchronous (not async) for compatibility
     # with synchronous initialization patterns and framework integrations
@@ -252,6 +295,7 @@ def init(
     openllmetry: dict[str, Any] | None = None,  # OpenLLMetry configuration
     pydantic_ai: bool | Mapping[str, Any] = False,  # Instrument all Pydantic AI agents
     baggage: bool | str | None = None,  # Auto-copy baggage to span attributes
+    llm_usage: bool | Literal["events"] = False,  # Usage totals and cost; "events" tracks them
     redact_pii: bool = False,  # Scrub spans, logs and events at export
     log_file: LogFile | None = None,  # Rolling log files (or AUTOTEL_LOG_FILE_DIR)
     json_logs: bool = False,  # JSON lines with trace_id on stdout
@@ -330,7 +374,10 @@ def init(
             True uses Pydantic AI's defaults; a mapping is passed to
             InstrumentationSettings, e.g. {"include_content": False} to keep
             prompts and completions out of the exported spans.
-        baggage: Automatically copy baggage entries to span attributes.
+        llm_usage: Price every span with ``gen_ai.usage.*`` from ``register_model_pricing``,
+            and total tokens and cost on the spans around it as ``gen_ai.aggregated_usage.*``.
+            ``"events"`` also tracks each model call as ``gen_ai.usage``, for ``subscribers``.
+        baggage: Automatically copy baggage entries to span and log attributes.
             - True: adds baggage with 'baggage.' prefix (e.g. baggage.tenant.id)
             - str: uses custom prefix (e.g. 'ctx' → ctx.tenant.id, '' → tenant.id)
             - None/False: disabled (default)
@@ -569,15 +616,11 @@ def init(
 
     # Add baggage span processor if enabled
     # baggage can be True, a string (including empty string ""), or False/None
-    if baggage is not False and baggage is not None:
+    baggage_prefix = _baggage_prefix(baggage)
+    if baggage_prefix is not None:
         from .baggage_span_processor import BaggageSpanProcessor
 
-        # Determine prefix
-        # If baggage is a string, use it as prefix (empty string means no prefix)
-        # If baggage is True, use default "baggage." prefix
-        prefix = (f"{baggage}." if baggage else "") if isinstance(baggage, str) else "baggage."
-
-        baggage_processor = BaggageSpanProcessor(prefix=prefix)
+        baggage_processor = BaggageSpanProcessor(prefix=baggage_prefix)
         processors.append(baggage_processor)
 
     # Add console exporter when debug is enabled (in addition to other processors)
@@ -587,16 +630,17 @@ def init(
 
         processors.append(SimpleSpanProcessor(ConsoleSpanExporter()))
 
-    for processor in processors:
-        provider.add_span_processor(
-            _wrap_span_processor(
-                processor,
-                span_filter=span_filter,
-                span_name_normalizer=span_name_normalizer,
-                attribute_redactor=attribute_redactor,
-                redact_pii=redact_pii,
-            )
+    wrapped = [
+        _wrap_span_processor(
+            processor,
+            span_filter=span_filter,
+            span_name_normalizer=span_name_normalizer,
+            attribute_redactor=attribute_redactor,
+            redact_pii=redact_pii,
         )
+        for processor in processors
+    ]
+    _add_span_processors(provider, wrapped, llm_usage=llm_usage, baggage=baggage)
 
     # Set provider - use internal API for test re-initialization
     # OpenTelemetry doesn't allow overriding via set_tracer_provider(), so we bypass it in tests
@@ -695,15 +739,14 @@ def init(
 
     if resolved_log_processors:
         logger_provider = LoggerProvider(resource=resource)
-        if redact_pii:
-            logger_provider.add_log_record_processor(RedactPiiLogProcessor())
-        for processor in resolved_log_processors:
-            logger_provider.add_log_record_processor(processor)
+        _add_log_processors(
+            logger_provider, resolved_log_processors, baggage=baggage, redact_pii=redact_pii
+        )
         # OpenTelemetry won't replace a logger provider that is already set, so
         # a second init() swaps the global on the module get_logger_provider()
         # reads, as it does for the tracer provider above.
         if isinstance(otel_logs.get_logger_provider(), LoggerProvider):
-            from opentelemetry._logs import _internal as otel_logs_internal
+            from ._otel_logs import logs_state as otel_logs_internal
 
             with suppress(Exception):
                 otel_logs_internal._LOGGER_PROVIDER = logger_provider
@@ -721,8 +764,6 @@ def init(
 
     # Initialize event tracking if subscribers provided
     if subscribers:
-        import asyncio
-
         from .events import Event
         from .track import set_event
 
@@ -733,18 +774,6 @@ def init(
         from .shutdown import set_event_for_shutdown
 
         set_event_for_shutdown(event)
-
-        # Start event worker (non-blocking)
-        # Note: Event worker will start automatically when first track() is called
-        # if no event loop is available. For async contexts, call event.start() explicitly.
-        try:
-            loop = asyncio.get_running_loop()
-            # If loop is running, schedule start
-            loop.create_task(event.start())
-        except RuntimeError:
-            # No running loop - event.start() will be called when needed
-            # or can be called explicitly in async context
-            pass
 
     # metrics=True reuses the MeterProvider set up above; a dict configures Metric directly
     if isinstance(metrics, dict) or (metrics is True and meter_provider is not None):

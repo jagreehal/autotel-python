@@ -4,7 +4,7 @@ import logging
 
 import pytest
 from opentelemetry import trace
-from opentelemetry.sdk._logs import LoggingHandler
+from opentelemetry.instrumentation.logging.handler import LoggingHandler
 
 from autotel import init
 from autotel.presets import datadog_preset
@@ -66,7 +66,7 @@ def test_trace_takes_the_span_name_positionally():
 
 def test_reinit_rebinds_the_log_handler():
     """A second init() leaves one handler, bound to the new provider."""
-    from opentelemetry import _logs as otel_logs
+    from autotel._otel_logs import logs_api as otel_logs
 
     init(service="reinit-a", preset=datadog_preset(api_key="a", enable_logs=True))
     init(service="reinit-b", preset=datadog_preset(api_key="b", enable_logs=True))
@@ -78,11 +78,11 @@ def test_reinit_rebinds_the_log_handler():
 
 def test_init_survives_a_provider_installed_by_another_library():
     """init() takes over when another library has already set up OTel."""
-    from opentelemetry._logs import _internal as otel_logs_internal
-    from opentelemetry.sdk._logs import LoggerProvider as SDKLoggerProvider
     from opentelemetry.sdk.trace import TracerProvider as SDKTracerProvider
 
     import autotel.init as autotel_init
+    from autotel._otel_logs import LoggerProvider as SDKLoggerProvider
+    from autotel._otel_logs import logs_state as otel_logs_internal
 
     # Pretend this process has never called init(), but something else has
     # already installed SDK providers.

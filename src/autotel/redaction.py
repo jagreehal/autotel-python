@@ -7,12 +7,12 @@ from collections.abc import Mapping
 from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 
-from opentelemetry.attributes import BoundedAttributes
 from opentelemetry.context import Context
-from opentelemetry.sdk._logs import LogRecordProcessor, ReadWriteLogRecord
 from opentelemetry.sdk.trace import Event, ReadableSpan, Span, SpanProcessor
-from opentelemetry.sdk.util import BoundedList
 from opentelemetry.trace import Status, StatusCode
+
+from ._otel_logs import LogRecordProcessor, ReadWriteLogRecord
+from .span_processors import copy_span
 
 REDACTED = "[REDACTED]"
 _DROPPED_KEYS = frozenset({"client.address", "network.peer.address", "network.peer.port"})
@@ -42,7 +42,9 @@ def pii_key(key: str) -> bool:
     """True for keys whose value is a secret. Token counts are not."""
     lower = key.lower()
     token_count = (
-        lower == "tokens" or lower.startswith("gen_ai.usage.") or lower.endswith("max_tokens")
+        lower == "tokens"
+        or lower.startswith(("gen_ai.usage.", "gen_ai.aggregated_usage."))
+        or lower.endswith("max_tokens")
     )
     return any(part in lower for part in _KEY_PARTS) and not token_count
 
@@ -136,32 +138,11 @@ def _redacted_span(span: ReadableSpan) -> ReadableSpan:
         if description and span.status.status_code is StatusCode.ERROR
         else span.status
     )
-    attributes = BoundedAttributes(attributes=redact_attributes(span.attributes), immutable=True)
-    attributes.dropped = span.dropped_attributes
-    events = BoundedList.from_seq(
-        None,
-        [
-            Event(scrub_text(event.name), redact_attributes(event.attributes), event.timestamp)
-            for event in span.events
-        ],
-    )
-    events.dropped = span.dropped_events
-    links = BoundedList.from_seq(None, span.links)
-    links.dropped = span.dropped_links
-    return ReadableSpan(
-        name=span.name,
-        context=span.context,
-        parent=span.parent,
-        resource=span.resource,
-        attributes=attributes,
-        events=events,
-        links=links,
-        kind=span.kind,
-        status=status,
-        start_time=span.start_time,
-        end_time=span.end_time,
-        instrumentation_scope=span.instrumentation_scope,
-    )
+    events = [
+        Event(scrub_text(event.name), redact_attributes(event.attributes), event.timestamp)
+        for event in span.events
+    ]
+    return copy_span(span, redact_attributes(span.attributes), events=events, status=status)
 
 
 class RedactPiiProcessor(SpanProcessor):
@@ -191,8 +172,8 @@ class RedactPiiLogProcessor(LogRecordProcessor):
         record.body = redact_value("", record.body)
         record.attributes = redact_attributes(record.attributes)
 
-    def shutdown(self) -> None:
-        pass
+    def shutdown(self, timeout_millis: float = 30000, **_kwargs: Any) -> None:
+        """No-op. OpenTelemetry 1.46 passes ``timeout_millis``; 1.45 passes nothing."""
 
     def force_flush(self, timeout_millis: int = 30000) -> bool:  # noqa: ARG002
         return True

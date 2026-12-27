@@ -1,5 +1,6 @@
 include README.md
 include LICENSE
+include NOTICE
 include CHANGELOG.md
 include MIGRATION.md
 include pyproject.toml

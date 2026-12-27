@@ -8,12 +8,13 @@ import os
 import signal
 import threading
 from collections.abc import Iterable
+from contextlib import suppress
 from types import FrameType
 
-from opentelemetry.sdk._logs import LoggerProvider
 from opentelemetry.sdk.metrics import MeterProvider
 
-from .events import Event
+from ._otel_logs import LoggerProvider
+from .events import Event, all_deliveries
 from .metrics import Metric
 
 logger = logging.getLogger(__name__)
@@ -59,9 +60,11 @@ def flush(timeout: float = 5.0) -> None:
     """
     Force-export everything buffered, keeping autotel running.
 
-    Call it at the end of a Lambda handler so batched spans and logs export
-    before the runtime freezes the container. Unlike ``shutdown()``, it leaves
+    Call it at the end of a Lambda handler so batched spans, logs and tracked events
+    leave before the runtime freezes the container. Unlike ``shutdown()``, it leaves
     the providers running for the next invocation on a warm container.
+
+    It blocks. In async code, ``await Event().flush()`` waits for events without blocking.
 
     Args:
         timeout: Maximum time to wait per provider, in seconds.
@@ -83,6 +86,13 @@ def flush(timeout: float = 5.0) -> None:
             target.force_flush(timeout_millis=timeout_millis)
         except Exception as e:
             logger.error(f"Error flushing {type(target).__name__}: {e}", exc_info=True)
+    _flush_events(timeout)
+
+
+def _flush_events(timeout: float) -> None:
+    for delivery in all_deliveries():
+        if not delivery.flush_sync(timeout):
+            logger.warning(f"Events still being sent after {timeout}s")
 
 
 def install_signal_handlers(
@@ -154,6 +164,11 @@ def _shutdown_otel_providers(timeout: float) -> None:
 
 async def _shutdown_async_aux(timeout: float) -> None:
     """Drain the Event and Metric helpers."""
+    for delivery in all_deliveries():
+        if _event_instance is None or delivery is not _event_instance.delivery:
+            with suppress(asyncio.TimeoutError):
+                await asyncio.wait_for(delivery.flush(), timeout=timeout)
+
     if _event_instance:
         try:
             await asyncio.wait_for(_event_instance.shutdown(), timeout=timeout)

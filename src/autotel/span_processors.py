@@ -4,12 +4,16 @@ from __future__ import annotations
 
 import logging
 import re
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Literal, Protocol, cast
 
 from opentelemetry import context as otel_context
-from opentelemetry.sdk.trace import ReadableSpan, Span, SpanProcessor
+from opentelemetry.attributes import BoundedAttributes
+from opentelemetry.sdk.trace import Event, ReadableSpan, Span, SpanProcessor
+from opentelemetry.sdk.util import BoundedList
+from opentelemetry.trace import Status
+from opentelemetry.util.types import AnyValue
 
 logger = logging.getLogger(__name__)
 
@@ -193,27 +197,41 @@ class AttributeRedactingProcessor(SpanProcessor):
         return self.wrapped_processor.force_flush(timeout_millis)
 
 
-class _RedactedSpanProxy:
-    """Proxy for ReadableSpan with redacted attributes."""
-
-    def __init__(self, span: ReadableSpan, attributes: Mapping[str, Any]) -> None:
-        self._span = span
-        self._attributes = attributes
-
-    @property
-    def attributes(self) -> Mapping[str, Any]:
-        return self._attributes
-
-    def __getattr__(self, name: str) -> Any:
-        return getattr(self._span, name)
+def copy_span(
+    span: ReadableSpan,
+    attributes: Mapping[str, AnyValue],
+    *,
+    events: Sequence[Event] | None = None,
+    status: Status | None = None,
+) -> ReadableSpan:
+    """A finished span is read-only, so changing it takes a copy. Dropped counts carry over."""
+    copied_attributes = BoundedAttributes(attributes=attributes, immutable=True)
+    copied_attributes.dropped = span.dropped_attributes
+    copied_events = BoundedList.from_seq(None, span.events if events is None else events)
+    copied_events.dropped = span.dropped_events
+    links = BoundedList.from_seq(None, span.links)
+    links.dropped = span.dropped_links
+    return ReadableSpan(
+        name=span.name,
+        context=span.context,
+        parent=span.parent,
+        resource=span.resource,
+        attributes=copied_attributes,
+        events=copied_events,
+        links=links,
+        kind=span.kind,
+        status=status or span.status,
+        start_time=span.start_time,
+        end_time=span.end_time,
+        instrumentation_scope=span.instrumentation_scope,
+    )
 
 
 def create_redacted_span(span: ReadableSpan, redactor: AttributeRedactor) -> ReadableSpan:
-    """Create a ReadableSpan proxy with redacted attributes."""
-    return _RedactedSpanProxy(
-        span,
-        {key: redactor(key, value) for key, value in (span.attributes or {}).items()},
-    )  # type: ignore[return-value]
+    """A copy of the span with redacted attributes."""
+    return copy_span(
+        span, {key: redactor(key, value) for key, value in (span.attributes or {}).items()}
+    )
 
 
 def create_attribute_redactor(

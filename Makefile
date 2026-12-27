@@ -28,16 +28,16 @@ format:
 type-check:
 	mypy src
 
-ratchet:  # Needs the autoratchet CLI on PATH
-	autoratchet check --base main . ':!tests'
+ratchet:  # Same version as .github/workflows/autoratchet.yml. Needs Node.
+	npx --yes autoratchet@0.8.0 check --base main . ':!tests'
 
 quality: lint type-check test verify-examples
 
 semconv:  # Regenerate src/autotel/semconv_genai.py from a semantic-conventions-genai checkout
-	uv run --with pyyaml python scripts/gen_semconv_genai.py $(SEMCONV_GENAI)
+	uv run --extra dev --with pyyaml python scripts/gen_semconv_genai.py $(SEMCONV_GENAI)
 
 semconv-check:
-	uv run --with pyyaml python scripts/gen_semconv_genai.py $(SEMCONV_GENAI) --check
+	uv run --extra dev --with pyyaml python scripts/gen_semconv_genai.py $(SEMCONV_GENAI) --check
 
 clean:
 	rm -rf build dist *.egg-info

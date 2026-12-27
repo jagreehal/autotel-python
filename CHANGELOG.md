@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- `init(llm_usage=True)` totals the tokens and cost of LLM calls on the spans around them, as `gen_ai.aggregated_usage.*`.
+- `init(llm_usage="events")` also sends each model call to your `subscribers` as a `gen_ai.usage` event.
+- `register_model_pricing()` sets your own prices. A price for `gpt-oss-120b` covers the Bedrock and Vertex ids for that model.
+- `ModelPricing` takes `as_of`, `source` and `cache_write_per_1m`, and `record_llm_cost()` records `autotel.evidence.cost`.
+- `init(baggage=True)` copies baggage to log records.
+- LLM spans, tool spans and inference metrics carry `gen_ai.agent.name`.
+
+### Changed
+- autotel supports OpenTelemetry 1.45 and 1.46, and depends on `opentelemetry-instrumentation-logging`.
+- `track()` delivers from sync code, async code, worker threads and forked workers. Subscribers run on autotel's own event loop, so give each one its own async client.
+- `flush()` waits for tracked events, and `Event()` shares the `init()` subscribers with `track()`.
+- Span attributes win over baggage with the same name, and `gen_ai.*` and `autotel.*` names are reserved. autotel keeps the baggage value under `baggage_conflict.` and caps values at 1000 characters.
+- `redact_pii=True` keeps `gen_ai.aggregated_usage.*` token counts.
+- `cached_input_per_1m=0` prices cached input as free.
+- `autotel.semconv_genai` follows the current GenAI conventions: `HTTP_SERVER` is now `HTTP_SERVER_REQUEST`, and `RPC_GRPC_CALL_SERVER` is now `RPC_SERVER_CALL`.
+
 ## [0.11.0] - 2026-12-09
 
 GenAI and MCP telemetry follows the OTel GenAI semantic conventions.

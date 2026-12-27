@@ -10,6 +10,7 @@ from opentelemetry.metrics import Counter, Histogram, MeterProvider
 from opentelemetry.util.types import AttributeValue
 
 from . import semconv_genai as sc
+from .operation_context import current_agent_name
 
 _INFERENCE = frozenset({"chat", "text_completion", "generate_content"})
 
@@ -97,6 +98,9 @@ class GenAiMetrics:
         if operation not in _INFERENCE:
             histogram(sc.GEN_AI_CLIENT_OPERATION_DURATION).record(duration, attributes)
             return
+        agent_name = current_agent_name()
+        if agent_name:
+            attributes = {**attributes, sc.GEN_AI_AGENT_NAME: agent_name}
         histogram(sc.GEN_AI_CLIENT_INFERENCE_DURATION).record(duration, attributes)
         histogram(sc.GEN_AI_CLIENT_INFERENCE_OPERATION_INPUT_TOKENS).record(
             input_tokens, attributes
