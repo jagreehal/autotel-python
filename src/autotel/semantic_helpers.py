@@ -17,7 +17,7 @@ from opentelemetry.util.types import AttributeValue
 from .context import TraceContext
 from .decorators import CTX_PARAM_NAMES, _rewrite_signature_without_ctx
 from .instruments import measured, record_db_operation, record_http_client
-from .operation_context import run_in_operation_context
+from .operation_context import current_agent_name, run_in_operation_context
 from .redaction import redact_url
 
 P = ParamSpec("P")
@@ -46,7 +46,7 @@ def _llm_span(name: str, attributes: Mapping[str, AttributeValue]) -> Iterator[T
         run_in_operation_context(name),
         tracer.start_as_current_span(name, kind=SpanKind.CLIENT) as span,
     ):
-        for key, value in attributes.items():
+        for key, value in {"gen_ai.agent.name": current_agent_name(), **attributes}.items():
             if value is not None:
                 primitive = isinstance(value, str | bool | int | float)
                 span.set_attribute(key, value if primitive else str(value))

@@ -74,6 +74,7 @@ you use it; defaults stay sensible and quiet.
 |---|---|---|
 | `instrumentation` | — | List of integrations to auto-instrument (e.g. FastAPI, Django, Flask). `"mcp"` traces MCP clients and servers. |
 | `pydantic_ai` | `False` | Auto-instrument Pydantic AI agents. `True` uses Pydantic AI's instrumentation format 6; a mapping sets `InstrumentationSettings` (e.g. `{"include_content": False}`). |
+| `llm_usage` | `False` | Total LLM tokens and cost on the spans around each call, at your `register_model_pricing()` prices. `"events"` also sends each call to `subscribers` as `gen_ai.usage`. |
 | `openllmetry` | — | OpenLLMetry config to auto-instrument LLM SDKs. |
 
 ### Events & enrichment
@@ -82,7 +83,7 @@ you use it; defaults stay sensible and quiet.
 |---|---|---|
 | `subscribers` | — | Event subscribers (PostHog, Slack, Webhook, custom) for `track()`. |
 | `logger` | — | Logger to bridge into OTel logs. |
-| `baggage` | — | Enable baggage propagation (`True`, or a key/config). |
+| `baggage` | — | Copy baggage to span and log attributes: `True` for `baggage.<key>`, or your own prefix. |
 
 ### Sampling
 

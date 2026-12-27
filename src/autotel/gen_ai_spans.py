@@ -18,7 +18,7 @@ from . import semconv_genai as sc
 from .context import TraceContext
 from .gen_ai_events import record_tool_call
 from .gen_ai_metrics import histogram
-from .operation_context import run_in_operation_context
+from .operation_context import current_agent_name, run_in_operation_context, with_agent_name
 
 
 def attribute_value(value: AttributeValue) -> AttributeValue:
@@ -129,7 +129,7 @@ def invoke_agent(
             stacklevel=3,
         )
     root = True if not in_agent_invocation() else None  # set only on the outermost
-    token = otel_context.attach(with_agent_invocation())
+    token = otel_context.attach(with_agent_name(agent_name, with_agent_invocation()))
     try:
         with _gen_ai_span(
             "invoke_agent",
@@ -180,7 +180,7 @@ def execute_tool(
             sc.GEN_AI_TOOL_CALL_ID: tool_call_id,
             sc.GEN_AI_TOOL_TYPE: tool_type,
             sc.GEN_AI_TOOL_DESCRIPTION: description,
-            sc.GEN_AI_AGENT_NAME: agent_name,
+            sc.GEN_AI_AGENT_NAME: agent_name or current_agent_name(),
             sc.GEN_AI_TOOL_CALL_ARGUMENTS: arguments,
         },
         sc.GEN_AI_EXECUTE_TOOL_DURATION,

@@ -518,6 +518,46 @@ Common use cases:
 - Streaming LLM responses
 - Multi-modal AI operations
 
+##### Token and cost totals
+
+`init(llm_usage=True)` adds up the LLM calls made inside each span, so you can read what a job used from one span:
+
+```python
+from autotel import ModelPricing, init, register_model_pricing
+
+init(service="support", pydantic_ai=True, llm_usage=True)
+
+# Optional: your prices in USD per million tokens. Leave this out to record tokens only.
+register_model_pricing(
+    {"gpt-oss-120b": ModelPricing(0.18, 0.70, as_of="2026-12-26", source="price list")}
+)
+```
+
+| Span | Attributes |
+|---|---|
+| LLM call | `gen_ai.usage.cost.usd`, or `gen_ai.usage.cost.unpriced_model` for a model with no registered price |
+| Spans around it | `gen_ai.aggregated_usage.input_tokens`, `.output_tokens` and `.cost.usd` |
+
+- autotel reads `gen_ai.usage.*`, so totals cover `@trace_llm`, Pydantic AI and other GenAI instrumentation in the same process.
+- A remote agent that reports usage on its own span counts as one call. Cached responses and `fetch_response` spans add no tokens.
+- Each ancestor carries the total, sub-agents included. Filter to one span name before you sum.
+- Prices match the start of the model name, and the longest match wins. Register each size you use.
+- Name the model on the span before you make the call. autotel reports a call with no model as `unknown`.
+- A model span that repeats the token counts of a call inside it counts once. To count them as two calls, give each span its own `gen_ai.response.id`.
+
+**Send usage to your own store:** `llm_usage="events"` also tracks each model call as a `gen_ai.usage` event with its tokens, cost, model and baggage. Prompts and answers stay out of it. Pass [your own subscriber](#write-your-own-subscriber) to receive it:
+
+```python
+init(
+    service="support",
+    baggage=True,
+    llm_usage="events",
+    subscribers=[MongoSubscriber(usage)],
+)
+```
+
+You get one event per call, including calls in traces that tail sampling drops, so you can add them up.
+
 #### Database Operations (`@trace_db`)
 
 Automatically adds DB semantic conventions for database operations:
@@ -970,6 +1010,8 @@ init(
 )
 ```
 
+A span's own attributes win over baggage with the same name, and `gen_ai.*` and `autotel.*` names are reserved. autotel keeps the baggage value under `baggage_conflict.`. Callers can set `gen_ai.agent.name`, `gen_ai.conversation.id` and `autotel.debug`.
+
 **Example usage:**
 
 ```python
@@ -1071,6 +1113,30 @@ marketing_events.trackEvent("campaign.viewed", {"campaignId": "123"})
 - If neither configured → events logged only (graceful degradation)
 
 Auto-enrichment adds `traceId`, `spanId`, `operation.name`, `service.version`, and `deployment.environment` to every event automatically.
+
+##### Write your own subscriber
+
+Subclass `EventSubscriber` and implement `send`:
+
+```python
+import asyncio
+
+from autotel.subscribers import EventSubscriber
+
+
+class MongoSubscriber(EventSubscriber):
+    def __init__(self, collection):
+        self.collection = collection
+
+    async def send(self, event, properties):
+        document = {"event": event, **properties}
+        await asyncio.to_thread(self.collection.insert_one, document)
+```
+
+- autotel calls `send` in the background, on its own event loop. Give the subscriber its own async client, and wrap a blocking one in `asyncio.to_thread`.
+- Raise when delivery fails. autotel logs the error and pauses a subscriber after repeated failures. Put retries inside `send`.
+- Call `flush()` at the end of a script or Lambda handler to wait for delivery.
+- Add `send_sync(event, properties)` to deliver on the caller's thread in sync code.
 
 **Write events to a file:** `FileSubscriber` appends each event as one NDJSON line. It writes straight away when no event loop is running, so plain scripts work too:
 

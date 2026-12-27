@@ -4,11 +4,9 @@ import sys
 from typing import Any
 
 import pytest
-from opentelemetry import _logs as otel_logs
 from opentelemetry import context, trace
 from opentelemetry import metrics as otel_metrics
 from opentelemetry.baggage import propagation
-from opentelemetry.sdk._logs import LoggerProvider, LogRecordProcessor
 from opentelemetry.sdk.metrics import MeterProvider
 from opentelemetry.sdk.metrics.export import InMemoryMetricReader
 from opentelemetry.sdk.resources import Resource
@@ -16,6 +14,8 @@ from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import BatchSpanProcessor
 
 from autotel import init, span
+from autotel._otel_logs import LoggerProvider, LogRecordProcessor
+from autotel._otel_logs import logs_api as otel_logs
 from autotel.exporters import InMemorySpanExporter
 from autotel.processors import SimpleSpanProcessor
 
@@ -37,7 +37,7 @@ class DummyLogRecordProcessor(LogRecordProcessor):
     def on_emit(self: Any, _log_data: Any) -> None:  # noqa: ANN001
         self.seen += 1
 
-    def shutdown(self: Any) -> None:  # pragma: no cover - simple stub
+    def shutdown(self: Any, **_kwargs: Any) -> None:  # pragma: no cover - simple stub
         return None
 
     def force_flush(self: Any, timeout_millis: int | None = None) -> bool:  # noqa: ARG002

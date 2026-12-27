@@ -4,10 +4,11 @@ from contextlib import suppress
 from typing import Any
 
 import pytest
-from opentelemetry import _logs, metrics, trace
-from opentelemetry.sdk._logs import LoggerProvider
+from opentelemetry import metrics, trace
 from opentelemetry.sdk.metrics import MeterProvider
 from opentelemetry.sdk.trace import TracerProvider
+
+from autotel._otel_logs import LoggerProvider, logs_api, logs_state
 
 
 @pytest.fixture(autouse=True)
@@ -58,7 +59,7 @@ def _reset_metrics_and_logs() -> None:
         if isinstance(current_meter_provider, MeterProvider):
             current_meter_provider.shutdown()
     with suppress(Exception):
-        current_logger_provider = _logs.get_logger_provider()
+        current_logger_provider = logs_api.get_logger_provider()
         if isinstance(current_logger_provider, LoggerProvider):
             current_logger_provider.shutdown()  # type: ignore[no-untyped-call]
 
@@ -68,5 +69,5 @@ def _reset_metrics_and_logs() -> None:
         metrics._internal._PROXY_METER_PROVIDER._real_meter_provider = None  # noqa: SLF001
         metrics._internal._PROXY_METER_PROVIDER._meters.clear()  # noqa: SLF001
     with suppress(Exception):
-        _logs._internal._LOGGER_PROVIDER = None  # noqa: SLF001
-        _logs._internal._LOGGER_PROVIDER_SET_ONCE = _logs._internal.Once()  # noqa: SLF001
+        logs_state._LOGGER_PROVIDER = None  # noqa: SLF001
+        logs_state._LOGGER_PROVIDER_SET_ONCE = logs_state.Once()  # noqa: SLF001

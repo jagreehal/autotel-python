@@ -13,6 +13,11 @@ def set_event(event: Event) -> None:
     _event = event
 
 
+def get_event() -> Event | None:
+    """The event instance ``init(subscribers=...)`` made."""
+    return _event
+
+
 def track(event_name: str, properties: dict[str, Any] | None = None) -> None:
     """
     Global track function for events.

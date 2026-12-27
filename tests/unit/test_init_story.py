@@ -4,15 +4,15 @@ import sys
 from typing import Any
 
 import pytest
-from opentelemetry import _logs as otel_logs
 from opentelemetry import metrics as otel_metrics
 from opentelemetry import trace
-from opentelemetry.sdk._logs import LoggerProvider
 from opentelemetry.sdk.metrics import MeterProvider
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import BatchSpanProcessor
 
 from autotel import init, span
+from autotel._otel_logs import LoggerProvider
+from autotel._otel_logs import logs_api as otel_logs
 from autotel.exporters import InMemorySpanExporter
 from autotel.processors import SimpleSpanProcessor
 

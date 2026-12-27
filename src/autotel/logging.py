@@ -335,7 +335,7 @@ def forward_logging_to_otlp(logger_provider: Any, logger: Any | None = None) -> 
     structlog (default config) and loguru don't route through stdlib, so when
     one of those is passed it is bridged to the same handler.
     """
-    from opentelemetry.sdk._logs import LoggingHandler
+    from opentelemetry.instrumentation.logging.handler import LoggingHandler
 
     # Replace what the previous init() installed; its provider is shut down.
     while _undo_forwarding:

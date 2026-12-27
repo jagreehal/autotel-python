@@ -4,20 +4,20 @@ import logging
 
 import pytest
 import structlog
-from opentelemetry.sdk._logs import LoggerProvider, LoggingHandler
-from opentelemetry.sdk._logs.export import InMemoryLogExporter, SimpleLogRecordProcessor
+from opentelemetry.instrumentation.logging.handler import LoggingHandler
 
+from autotel._otel_logs import InMemoryLogRecordExporter, LoggerProvider, SimpleLogRecordProcessor
 from autotel.logging import forward_logging_to_otlp
 
 
-def _provider() -> tuple[LoggerProvider, InMemoryLogExporter]:
-    exporter = InMemoryLogExporter()
+def _provider() -> tuple[LoggerProvider, InMemoryLogRecordExporter]:
+    exporter = InMemoryLogRecordExporter()
     provider = LoggerProvider()
     provider.add_log_record_processor(SimpleLogRecordProcessor(exporter))
     return provider, exporter
 
 
-def _bodies(exporter: InMemoryLogExporter) -> list:
+def _bodies(exporter: InMemoryLogRecordExporter) -> list:
     return [d.log_record.body for d in exporter.get_finished_logs()]
 
 
