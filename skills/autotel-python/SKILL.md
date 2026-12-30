@@ -67,10 +67,12 @@ init(
 | SLOs | `SloTracker("checkout", 0.999, 3600)` |
 | Runtime metrics | `register_runtime_metrics()` after `init` |
 | Assert on spans in tests | `TraceCollector("name")` from `autotel.testing` |
+| Test code that calls `init()` itself | `with capture_telemetry() as exporter:` from `autotel.testing` |
 
 ## Mistakes to avoid
 
 - Tool arguments and results can hold personal data. `execute_tool(arguments=...)` and `McpInstrumentationConfig(capture_args=True, capture_results=True)` opt in to recording them.
+- `capture_telemetry()` collects spans from an `init()` call inside its block. Reset any once-per-process guard around `init()` first, and pass fake subscribers.
 - Give an `EventSubscriber` its own async client. `send` runs on autotel's event loop, separate from the app's.
 - Filter to one span name before summing `gen_ai.aggregated_usage.*`, because each ancestor carries the total.
 - Don't put IDs in span names. Keep them in attributes, because names are a cardinality limit.

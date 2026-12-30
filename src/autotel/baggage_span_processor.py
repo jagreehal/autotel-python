@@ -12,10 +12,10 @@ from typing import Any
 
 from opentelemetry import context
 from opentelemetry.baggage import propagation
+from opentelemetry.sdk.logs import LogRecordProcessor, ReadWriteLogRecord
 from opentelemetry.sdk.trace import Span, SpanProcessor
 from opentelemetry.util.types import AnyValue
 
-from ._otel_logs import LogRecordProcessor, ReadWriteLogRecord
 from .constants import AUTOTEL_DEBUG_BAGGAGE_KEY
 
 # Baggage can come from a caller's headers and lands on every span, so keep it small.
@@ -118,7 +118,7 @@ class BaggageLogProcessor(LogRecordProcessor):
             record.attributes = {**existing, **added}
 
     def shutdown(self, timeout_millis: float = 30000, **_kwargs: Any) -> None:
-        """No-op. OpenTelemetry 1.46 passes ``timeout_millis``; 1.45 passes nothing."""
+        """No-op."""
 
     def force_flush(self, timeout_millis: int = 30000) -> bool:  # noqa: ARG002
         """No-op force flush."""

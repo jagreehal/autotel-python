@@ -344,7 +344,14 @@ def forward_logging_to_otlp(logger_provider: Any, logger: Any | None = None) -> 
     handler = LoggingHandler(logger_provider=logger_provider)
     target = logger if isinstance(logger, logging.Logger) else logging.getLogger()
     target.addHandler(handler)
-    _undo_forwarding.append(lambda: target.removeHandler(handler))
+    level = target.level
+
+    def undo() -> None:
+        target.removeHandler(handler)
+        if target.level == logging.INFO:  # keep a level the app has set since
+            target.setLevel(level)
+
+    _undo_forwarding.append(undo)
     # A logger left at WARNING (the root default) drops info records before any
     # handler sees them.
     if target.level == logging.NOTSET or target.level > logging.INFO:

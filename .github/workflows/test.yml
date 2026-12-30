@@ -22,7 +22,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        python-version: ["3.10", "3.11", "3.12", "3.13"]
+        python-version: ["3.11", "3.12", "3.13"]
       fail-fast: false
 
     steps:
@@ -49,8 +49,6 @@ jobs:
         run: python -m ruff format --check .
 
       - name: Run type checking
-        # mypy checks the OpenTelemetry 1.46 module layout. Python 3.10 installs 1.45.
-        if: matrix.python-version != '3.10'
         run: mypy src
 
       # All of tests/, because the integrations are what a framework release breaks.

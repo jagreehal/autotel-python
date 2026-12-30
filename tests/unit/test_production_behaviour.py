@@ -16,6 +16,7 @@ from typing import Any
 import httpx
 import pytest
 from opentelemetry import metrics, trace
+from opentelemetry.sdk.logs.export import InMemoryLogRecordExporter
 from opentelemetry.sdk.metrics import MeterProvider
 from opentelemetry.sdk.metrics.export import InMemoryMetricReader, MetricExporter
 from opentelemetry.trace import SpanKind, StatusCode
@@ -38,7 +39,6 @@ from autotel import (
     trace_llm,
     trace_messaging,
 )
-from autotel._otel_logs import InMemoryLogRecordExporter
 from autotel.context import TraceContext
 from autotel.env_config import signal_disabled
 from autotel.logging import JsonWithTraceIds, configure_log_output

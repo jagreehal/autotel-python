@@ -1,36 +1,41 @@
 """Initialize autotel with OpenTelemetry SDK."""
 
 import logging
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from contextlib import suppress
 from dataclasses import dataclass
 from importlib import import_module
+from inspect import Parameter, signature
 from typing import Any, Literal
 
+from opentelemetry import logs as otel_logs
 from opentelemetry import metrics as otel_metrics
 from opentelemetry import trace
+from opentelemetry.exporter.otlp.proto.http.log_exporter import OTLPLogExporter as HTTPLogExporter
 from opentelemetry.exporter.otlp.proto.http.metric_exporter import (
     OTLPMetricExporter as HTTPMetricExporter,
 )
 from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter as HTTPExporter
+from opentelemetry.sdk.logs import LoggerProvider, LogRecordProcessor, ReadWriteLogRecord
+from opentelemetry.sdk.logs.export import (
+    BatchLogRecordProcessor,
+    InMemoryLogRecordExporter,
+    SimpleLogRecordProcessor,
+)
 from opentelemetry.sdk.metrics import MeterProvider
-from opentelemetry.sdk.metrics.export import MetricReader, PeriodicExportingMetricReader
+from opentelemetry.sdk.metrics.export import (
+    InMemoryMetricReader,
+    MetricReader,
+    PeriodicExportingMetricReader,
+)
 from opentelemetry.sdk.resources import SERVICE_NAME, SERVICE_VERSION, Resource
 from opentelemetry.sdk.trace import SynchronousMultiSpanProcessor, TracerProvider
 from opentelemetry.sdk.trace.export import (
     BatchSpanProcessor,
+    SimpleSpanProcessor,
     SpanExporter,
     SpanProcessor,
 )
-
-from ._otel_logs import (
-    BatchLogRecordProcessor,
-    LoggerProvider,
-    LogRecordProcessor,
-    with_shutdown_timeout,
-)
-from ._otel_logs import OTLPLogExporter as HTTPLogExporter
-from ._otel_logs import logs_api as otel_logs
 
 # gRPC exporter is optional
 try:
@@ -47,7 +52,14 @@ try:
 except ImportError:
     GRPCMetricExporter = None  # type: ignore[assignment, misc]
 
-from ._otel_logs import GRPCLogExporter
+try:
+    from opentelemetry.exporter.otlp.proto.grpc.log_exporter import (
+        OTLPLogExporter as GRPCLogExporter,
+    )
+except ImportError:
+    GRPCLogExporter = None  # type: ignore[assignment, misc]
+
+
 from .env_config import (
     parse_otlp_headers,
     parse_resource_attributes,
@@ -71,6 +83,9 @@ from .span_processors import (
 )
 
 _INITIALIZED = False
+
+# autotel.testing.capture_telemetry() sets this to keep telemetry in memory.
+_capture_exporter: Callable[[], SpanExporter] | None = None
 
 _logger = logging.getLogger("autotel")
 
@@ -217,6 +232,66 @@ def _add_span_processors(
         provider.add_span_processor(processor)
 
 
+@dataclass
+class _Sinks:
+    """Where each signal goes. ``init()`` adds its own exporters to these."""
+
+    spans: list[SpanProcessor]
+    metrics: list[MetricReader]
+    logs: list[LogRecordProcessor]
+
+
+def _given_sinks(
+    span_processors: list[SpanProcessor] | None,
+    span_processor: SpanProcessor | None,
+    metric_readers: list[MetricReader] | None,
+    log_record_processors: list[LogRecordProcessor] | None,
+) -> _Sinks:
+    """The sinks passed to ``init()``. ``span_processors`` wins over ``span_processor``."""
+    single = [span_processor] if span_processor else []
+    return _Sinks(
+        spans=list(span_processors or single),
+        metrics=list(metric_readers or []),
+        logs=list(log_record_processors or []),
+    )
+
+
+def _capture_in_memory(
+    sinks: _Sinks, exporter: SpanExporter, *, logs: bool | Literal["auto"] | None
+) -> None:
+    """Send every signal to memory, for ``capture_telemetry()``."""
+    sinks.spans.append(SimpleSpanProcessor(exporter))
+    # A Metric() reuses this provider, whether or not init() turned metrics on
+    sinks.metrics.append(InMemoryMetricReader())
+    if logs and not signal_disabled("logs"):
+        sinks.logs.append(SimpleLogRecordProcessor(InMemoryLogRecordExporter()))
+
+
+class _ShutdownWithoutTimeout(LogRecordProcessor):
+    """Accepts the shutdown timeout for a processor written as ``shutdown(self)``."""
+
+    def __init__(self, inner: LogRecordProcessor) -> None:
+        self.inner = inner
+
+    def on_emit(self, log_record: ReadWriteLogRecord) -> None:
+        self.inner.on_emit(log_record)
+
+    def shutdown(self, timeout_millis: float = 30000, **_kwargs: Any) -> None:  # noqa: ARG002
+        self.inner.shutdown()
+
+    def force_flush(self, timeout_millis: int = 30000) -> bool:
+        return self.inner.force_flush(timeout_millis)
+
+
+def _with_shutdown_timeout(processor: LogRecordProcessor) -> LogRecordProcessor:
+    """A processor whose ``shutdown()`` takes the timeout OpenTelemetry passes."""
+    parameters = signature(processor.shutdown).parameters
+    takes_timeout = "timeout_millis" in parameters or any(
+        parameter.kind is Parameter.VAR_KEYWORD for parameter in parameters.values()
+    )
+    return processor if takes_timeout else _ShutdownWithoutTimeout(processor)
+
+
 def _add_log_processors(
     provider: LoggerProvider,
     processors: list[LogRecordProcessor],
@@ -233,7 +308,7 @@ def _add_log_processors(
     if redact_pii:
         provider.add_log_record_processor(RedactPiiLogProcessor())
     for processor in processors:
-        provider.add_log_record_processor(with_shutdown_timeout(processor))
+        provider.add_log_record_processor(_with_shutdown_timeout(processor))
 
 
 def _baggage_prefix(baggage: bool | str | None) -> str | None:
@@ -454,6 +529,12 @@ def init(
         if logs is None and (endpoint or logs_endpoint):
             logs = True
 
+    sinks = _given_sinks(span_processors, span_processor, metric_readers, log_record_processors)
+    if _capture_exporter is not None:
+        _capture_in_memory(sinks, _capture_exporter(), logs=logs)
+        metrics = {"namespace": service} if metrics is True else metrics
+        logs, openllmetry, auto_flush = False, None, False
+
     # simple mode exports inside span.end(), so keep the wait short by default
     resolved_export_timeout = export_timeout
     if resolved_export_timeout is None and span_processor_mode == "simple":
@@ -535,14 +616,8 @@ def init(
     provider = TracerProvider(**tracer_provider_kwargs)
 
     # Build span processor pipeline (supports multiple processors/exporters)
-    processors: list[SpanProcessor] = []
+    processors = sinks.spans
     exporting: list[str] = []
-
-    if span_processors:
-        processors.extend(span_processors)
-
-    if span_processor and not span_processors:
-        processors.append(span_processor)
 
     # Track if we should create a default OTLP exporter
     # Skip if debug mode is enabled and no explicit endpoint was provided
@@ -596,8 +671,6 @@ def init(
 
         for exporter_item in exporter_list:
             if span_processor_mode == "simple":
-                from .processors import SimpleSpanProcessor
-
                 processors.append(SimpleSpanProcessor(exporter_item))
             else:
                 processors.append(
@@ -626,7 +699,6 @@ def init(
     # Add console exporter when debug is enabled (in addition to other processors)
     if debug_enabled:
         from .exporters import ConsoleSpanExporter
-        from .processors import SimpleSpanProcessor
 
         processors.append(SimpleSpanProcessor(ConsoleSpanExporter()))
 
@@ -665,7 +737,7 @@ def init(
     resolved_protocol: Literal["http", "grpc"] = protocol or "http"
 
     meter_provider: MeterProvider | None = None
-    resolved_metric_readers = list(metric_readers or [])
+    resolved_metric_readers = sinks.metrics
     if metrics is True and not signal_disabled("metrics"):
         metric_exporter_endpoint = _signal_url(
             env_config, "metrics", metrics_endpoint or resolved_endpoint, resolved_protocol
@@ -709,7 +781,7 @@ def init(
         set_meter_provider_for_shutdown(meter_provider)
 
     logger_provider: LoggerProvider | None = None
-    resolved_log_processors = list(log_record_processors or [])
+    resolved_log_processors = sinks.logs
     if (logs is True or logs == "auto") and not signal_disabled("logs"):
         log_exporter_endpoint = _signal_url(
             env_config, "logs", logs_endpoint or resolved_endpoint, resolved_protocol
@@ -746,7 +818,7 @@ def init(
         # a second init() swaps the global on the module get_logger_provider()
         # reads, as it does for the tracer provider above.
         if isinstance(otel_logs.get_logger_provider(), LoggerProvider):
-            from ._otel_logs import logs_state as otel_logs_internal
+            from opentelemetry.logs import _internal as otel_logs_internal
 
             with suppress(Exception):
                 otel_logs_internal._LOGGER_PROVIDER = logger_provider

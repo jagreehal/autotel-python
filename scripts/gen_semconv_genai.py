@@ -12,10 +12,9 @@ import re
 import subprocess
 import sys
 from pathlib import Path
-from typing import TypeAlias, TypedDict
+from typing import NotRequired, TypeAlias, TypedDict
 
 import yaml
-from typing_extensions import NotRequired
 
 OUT = Path(__file__).resolve().parent.parent / "src/autotel/semconv_genai.py"
 ENUMS = (

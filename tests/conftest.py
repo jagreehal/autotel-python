@@ -1,21 +1,24 @@
 """Pytest configuration and fixtures."""
 
 from contextlib import suppress
+from importlib import import_module
 from typing import Any
 
 import pytest
+from opentelemetry import logs as logs_api
 from opentelemetry import metrics, trace
+from opentelemetry.logs import _internal as logs_state
+from opentelemetry.sdk.logs import LoggerProvider
 from opentelemetry.sdk.metrics import MeterProvider
 from opentelemetry.sdk.trace import TracerProvider
-
-from autotel._otel_logs import LoggerProvider, logs_api, logs_state
 
 
 @pytest.fixture(autouse=True)
 def clean_otel() -> Any:
     """Reset OpenTelemetry state between tests."""
     # Reset global state BEFORE test runs
-    import autotel.init as init_module
+    # `autotel.init` is also the init() function, so ask for the module by name
+    init_module = import_module("autotel.init")
 
     init_module._INITIALIZED = False  # noqa: SLF001
     _reset_metrics_and_logs()
@@ -43,6 +46,7 @@ def clean_otel() -> Any:
             # Clear the internal provider state to allow re-initialization
             if hasattr(trace, "_TRACER_PROVIDER"):
                 trace._TRACER_PROVIDER = None  # noqa: SLF001
+                trace._TRACER_PROVIDER_SET_ONCE = trace.Once()  # noqa: SLF001
 
         # Reset initialization flag
         init_module._INITIALIZED = False  # noqa: SLF001

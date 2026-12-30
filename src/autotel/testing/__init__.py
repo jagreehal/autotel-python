@@ -8,6 +8,7 @@ For enhanced testing utilities:
 - from autotel.testing import assert_trace_created, assert_trace_succeeded, etc.
 """
 
+from .capture import capture_telemetry
 from .helpers import (
     AnalyticsCollector,
     TraceCollector,
@@ -25,6 +26,7 @@ from .helpers import (
 )
 
 __all__ = [
+    "capture_telemetry",
     "TraceCollector",
     "assert_trace_created",
     "assert_trace_succeeded",

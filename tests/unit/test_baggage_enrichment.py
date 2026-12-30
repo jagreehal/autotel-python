@@ -3,14 +3,11 @@
 import logging
 
 from opentelemetry import baggage, context, trace
+from opentelemetry import logs as logs_api
+from opentelemetry.sdk.logs import LoggerProvider
+from opentelemetry.sdk.logs.export import InMemoryLogRecordExporter, SimpleLogRecordProcessor
 
 from autotel import init
-from autotel._otel_logs import (
-    InMemoryLogRecordExporter,
-    LoggerProvider,
-    SimpleLogRecordProcessor,
-    logs_api,
-)
 from autotel.exporters import InMemorySpanExporter
 from autotel.processors import SimpleSpanProcessor
 

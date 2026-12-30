@@ -1,7 +1,6 @@
 autotel includes code adapted from Pydantic Logfire
-(https://github.com/pydantic/logfire): the roll-up in src/autotel/gen_ai_usage.py,
-the baggage handling in src/autotel/baggage_span_processor.py and the imports in
-src/autotel/_otel_logs.py. Its licence follows.
+(https://github.com/pydantic/logfire): the roll-up in src/autotel/gen_ai_usage.py
+and the baggage handling in src/autotel/baggage_span_processor.py. Its licence follows.
 
 The MIT License (MIT)
 

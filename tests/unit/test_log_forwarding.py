@@ -5,8 +5,9 @@ import logging
 import pytest
 import structlog
 from opentelemetry.instrumentation.logging.handler import LoggingHandler
+from opentelemetry.sdk.logs import LoggerProvider
+from opentelemetry.sdk.logs.export import InMemoryLogRecordExporter, SimpleLogRecordProcessor
 
-from autotel._otel_logs import InMemoryLogRecordExporter, LoggerProvider, SimpleLogRecordProcessor
 from autotel.logging import forward_logging_to_otlp
 
 
