@@ -11,16 +11,16 @@ from collections.abc import Iterable
 from contextlib import suppress
 from types import FrameType
 
+from opentelemetry.sdk.logs import LoggerProvider
 from opentelemetry.sdk.metrics import MeterProvider
 
-from ._otel_logs import LoggerProvider
-from .events import Event, all_deliveries
+from .events import Event, _Delivery, all_deliveries
 from .metrics import Metric
 
 logger = logging.getLogger(__name__)
 
-_event_instance = None
-_metrics_instance = None
+_event_instance: Event | None = None
+_metrics_instance: Metric | None = None
 _meter_provider = None
 _logger_provider = None
 _shutdown_complete = False
@@ -162,25 +162,30 @@ def _shutdown_otel_providers(timeout: float) -> None:
             logger.error(f"Error shutting down tracer provider: {e}", exc_info=True)
 
 
-async def _shutdown_async_aux(timeout: float) -> None:
-    """Drain the Event and Metric helpers."""
-    for delivery in all_deliveries():
-        if _event_instance is None or delivery is not _event_instance.delivery:
-            with suppress(asyncio.TimeoutError):
+async def _shutdown_async_aux(
+    timeout: float, event: Event | None, metrics: Metric | None, deliveries: list[_Delivery]
+) -> None:
+    """Drain the Event and Metric helpers.
+
+    They are arguments because this can run as a task, after another init() has replaced them.
+    """
+    for delivery in deliveries:
+        if event is None or delivery is not event.delivery:
+            with suppress(TimeoutError):
                 await asyncio.wait_for(delivery.flush(), timeout=timeout)
 
-    if _event_instance:
+    if event:
         try:
-            await asyncio.wait_for(_event_instance.shutdown(), timeout=timeout)
-        except asyncio.TimeoutError:
+            await asyncio.wait_for(event.shutdown(), timeout=timeout)
+        except TimeoutError:
             logger.warning(f"Event shutdown timed out after {timeout}s")
         except Exception as e:
             logger.error(f"Error shutting down events: {e}", exc_info=True)
 
-    if _metrics_instance:
+    if metrics:
         try:
-            await asyncio.wait_for(_metrics_instance.shutdown(), timeout=timeout)
-        except asyncio.TimeoutError:
+            await asyncio.wait_for(metrics.shutdown(), timeout=timeout)
+        except TimeoutError:
             logger.warning(f"Metrics shutdown timed out after {timeout}s")
         except Exception as e:
             logger.error(f"Error shutting down metrics: {e}", exc_info=True)
@@ -205,7 +210,7 @@ async def shutdown(timeout: float = 5.0) -> None:
         logger.info("autotel shutdown skipped (already completed)")
         return
 
-    await _shutdown_async_aux(timeout)
+    await _shutdown_async_aux(timeout, _event_instance, _metrics_instance, all_deliveries())
     _shutdown_otel_providers(timeout)
 
     _shutdown_complete = True
@@ -234,7 +239,9 @@ def shutdown_sync(timeout: float = 5.0) -> None:
 
     if running_loop is not None:
         _shutdown_otel_providers(timeout)
-        running_loop.create_task(_shutdown_async_aux(timeout))
+        running_loop.create_task(
+            _shutdown_async_aux(timeout, _event_instance, _metrics_instance, all_deliveries())
+        )
         _shutdown_complete = True
         logger.info("autotel shutdown complete")
         return

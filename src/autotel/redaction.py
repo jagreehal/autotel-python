@@ -8,10 +8,10 @@ from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 
 from opentelemetry.context import Context
+from opentelemetry.sdk.logs import LogRecordProcessor, ReadWriteLogRecord
 from opentelemetry.sdk.trace import Event, ReadableSpan, Span, SpanProcessor
 from opentelemetry.trace import Status, StatusCode
 
-from ._otel_logs import LogRecordProcessor, ReadWriteLogRecord
 from .span_processors import copy_span
 
 REDACTED = "[REDACTED]"
@@ -173,7 +173,7 @@ class RedactPiiLogProcessor(LogRecordProcessor):
         record.attributes = redact_attributes(record.attributes)
 
     def shutdown(self, timeout_millis: float = 30000, **_kwargs: Any) -> None:
-        """No-op. OpenTelemetry 1.46 passes ``timeout_millis``; 1.45 passes nothing."""
+        """No-op."""
 
     def force_flush(self, timeout_millis: int = 30000) -> bool:  # noqa: ARG002
         return True

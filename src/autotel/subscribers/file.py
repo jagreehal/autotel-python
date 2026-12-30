@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import threading
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -35,7 +35,7 @@ class FileSubscriber(EventSubscriber):
         payload = {
             "event": event,
             "properties": properties,
-            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "timestamp": datetime.now(UTC).isoformat(),
         }
         line = json.dumps(payload, separators=(",", ":"), default=str)
         with self._lock:

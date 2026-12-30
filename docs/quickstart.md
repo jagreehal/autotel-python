@@ -98,7 +98,6 @@ init()  # Reads all config from environment variables!
 You can now send data to multiple backends with multiple processors/exporters.
 
 ```python
-# On OpenTelemetry 1.45 this module is opentelemetry.sdk._logs.export
 from opentelemetry.sdk.logs.export import BatchLogRecordProcessor, ConsoleLogRecordExporter
 from opentelemetry.sdk.metrics.export import InMemoryMetricReader, PeriodicExportingMetricReader
 from opentelemetry.sdk.trace.export import BatchSpanProcessor, SimpleSpanProcessor

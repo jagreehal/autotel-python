@@ -1,6 +1,7 @@
 """Datadog preset: the endpoints and headers Datadog's OTLP ingest requires."""
 
 import logging
+import sys
 
 import pytest
 from opentelemetry import trace
@@ -66,7 +67,7 @@ def test_trace_takes_the_span_name_positionally():
 
 def test_reinit_rebinds_the_log_handler():
     """A second init() leaves one handler, bound to the new provider."""
-    from autotel._otel_logs import logs_api as otel_logs
+    from opentelemetry import logs as otel_logs
 
     init(service="reinit-a", preset=datadog_preset(api_key="a", enable_logs=True))
     init(service="reinit-b", preset=datadog_preset(api_key="b", enable_logs=True))
@@ -78,21 +79,21 @@ def test_reinit_rebinds_the_log_handler():
 
 def test_init_survives_a_provider_installed_by_another_library():
     """init() takes over when another library has already set up OTel."""
+    from opentelemetry.logs import _internal as otel_logs_internal
+    from opentelemetry.sdk.logs import LoggerProvider as SDKLoggerProvider
     from opentelemetry.sdk.trace import TracerProvider as SDKTracerProvider
-
-    import autotel.init as autotel_init
-    from autotel._otel_logs import LoggerProvider as SDKLoggerProvider
-    from autotel._otel_logs import logs_state as otel_logs_internal
 
     # Pretend this process has never called init(), but something else has
     # already installed SDK providers.
-    autotel_init._INITIALIZED = False
+    sys.modules["autotel.init"]._INITIALIZED = False
     trace._TRACER_PROVIDER = SDKTracerProvider()
     otel_logs_internal._LOGGER_PROVIDER = SDKLoggerProvider()
 
     init(service="foreign-provider", preset=datadog_preset(api_key="k", enable_logs=True))
 
-    assert isinstance(trace.get_tracer_provider(), SDKTracerProvider)
+    provider = trace.get_tracer_provider()
+    assert isinstance(provider, SDKTracerProvider)
+    assert provider.resource.attributes["service.name"] == "foreign-provider"
 
 
 def test_empty_pydantic_ai_settings_still_instrument():

@@ -8,7 +8,7 @@ You can use either **OpenAI** or **Ollama**:
 
 ### Option 1: Using OpenAI (Recommended)
 
-1. Create a `.env` file in the project root (`/Users/jreehal/dev/python/autotel-python/.env`):
+1. Create a `.env` file in the project root:
    ```bash
    OPENAI_API_KEY=sk-your-key-here
    ```

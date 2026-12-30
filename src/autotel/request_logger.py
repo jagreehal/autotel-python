@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import warnings
 from collections.abc import Mapping, MutableMapping
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 from opentelemetry import trace as otel_trace
@@ -86,7 +86,7 @@ class RequestLogger:
             self._ctx.set_attributes(flatten_to_attributes(self._state))
             self._emitted = True
         return {
-            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "timestamp": datetime.now(UTC).isoformat(),
             "traceId": self._ctx.trace_id,
             "spanId": self._ctx.span_id,
             "context": dict(self._state),

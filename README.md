@@ -1596,6 +1596,27 @@ def test_my_function():
     assert duration < 500  # milliseconds
 ```
 
+When the code under test calls `init()` itself, wrap it in `capture_telemetry()`. autotel keeps
+your `init()` options, collects the spans in memory, and restores your earlier telemetry when the
+block ends:
+
+```python
+from autotel.testing import assert_trace_succeeded, capture_telemetry
+
+
+def test_handler():
+    with capture_telemetry() as exporter:
+        handler(event, None)  # calls init(preset=datadog_preset(...))
+
+    assert_trace_succeeded(exporter, "handle-order")
+```
+
+- Call `init()` inside the block. If your code guards it with a once-per-process flag, reset the flag first.
+- Subscribers, processors and metric readers you pass to `init()` run as usual, so give tests fake ones.
+- Tracers and loggers you get at import, or inside the block, record in each block. One you got after an earlier `init()` pauses until the block ends.
+- Create meters and instruments at import to reuse them across blocks.
+- MCP instrumentation and your structlog or loguru configuration stay in place after the block.
+
 ## Graceful Shutdown
 
 ```python
@@ -1889,8 +1910,7 @@ Use cases:
 
 Production ready. All core features implemented and tested.
 
-**Version:** 0.8.0
-**Python:** 3.10+
+**Python:** 3.11+
 **License:** MIT
 
 ## License

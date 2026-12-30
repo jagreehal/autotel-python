@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- `capture_telemetry()` in `autotel.testing` collects the spans of code that calls `init()` itself. It keeps telemetry in memory and restores your earlier setup when the block ends.
+
+### Changed
+- autotel supports Python 3.11 to 3.13 and OpenTelemetry 1.46.
+- `shutdown_sync()` inside a running event loop closes the subscribers you had configured when you called it.
+
 ## [0.12.0] - 2026-12-27
 
 ### Added

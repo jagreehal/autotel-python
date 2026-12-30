@@ -50,7 +50,7 @@ pip install autotel
 uv add autotel
 ```
 
-**Python version**: 3.10+
+**Python version**: 3.11+
 
 ## Migration Strategy
 
@@ -681,6 +681,8 @@ def test_tracing():
     assert_trace_created(exporter, "my_function")
     assert_no_errors(exporter)
 ```
+
+To test code that calls `init()` itself, wrap it in `with capture_telemetry() as exporter:` from `autotel.testing`.
 
 ### Integration Tests
 

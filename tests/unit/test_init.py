@@ -5,8 +5,10 @@ from typing import Any
 
 import pytest
 from opentelemetry import context, trace
+from opentelemetry import logs as otel_logs
 from opentelemetry import metrics as otel_metrics
 from opentelemetry.baggage import propagation
+from opentelemetry.sdk.logs import LoggerProvider, LogRecordProcessor
 from opentelemetry.sdk.metrics import MeterProvider
 from opentelemetry.sdk.metrics.export import InMemoryMetricReader
 from opentelemetry.sdk.resources import Resource
@@ -14,8 +16,6 @@ from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import BatchSpanProcessor
 
 from autotel import init, span
-from autotel._otel_logs import LoggerProvider, LogRecordProcessor
-from autotel._otel_logs import logs_api as otel_logs
 from autotel.exporters import InMemorySpanExporter
 from autotel.processors import SimpleSpanProcessor
 
@@ -553,3 +553,9 @@ def test_init_pydantic_ai_instruments_all_agents(monkeypatch: Any) -> None:
     )
 
     assert FakeAgent.settings.options == {"version": 6}
+
+
+def test_each_test_starts_before_init_has_run():
+    from autotel.init import is_initialized
+
+    assert not is_initialized()
